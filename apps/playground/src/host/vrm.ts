@@ -9,7 +9,7 @@ import type { FaceHost } from './host';
 import { Blinker, controlsToVrmVisemes } from './mappings';
 import { FaceNavigation } from './faceNavigation';
 import { StudyMotion } from './studyMotion';
-import { Emanata } from './emanata';
+import { Emanata, type EmanataLook } from './emanata';
 
 const TOFU_CAMERA = new THREE.Vector3(0.43, 0.31, 1).normalize();
 
@@ -112,6 +112,14 @@ export class VrmFace implements FaceHost {
 
   setCues(cues: readonly Cue[]): void {
     this.emanata.setCues(cues);
+  }
+
+  get emanataLook(): EmanataLook {
+    return this.emanata.look;
+  }
+
+  set emanataLook(look: EmanataLook) {
+    this.emanata.look = look;
   }
 
   /** The mandible travels on its hinge arc, so remove the embedded vowel

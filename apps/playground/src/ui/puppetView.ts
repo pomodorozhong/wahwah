@@ -12,6 +12,7 @@ import { DebugPuppet } from '../host/debug';
 import { FaceRenderer } from '../host/renderer';
 import type { FaceHost } from '../host/host';
 import type { VrmFace } from '../host/vrm';
+import { EMANATA_LOOKS, type EmanataLook } from '../host/emanata';
 import { MONITOR_SERIES, monitorSeriesOn, setMonitorSeries, type MonitorSeries } from './monitorTheme';
 
 export interface ShellOptions {
@@ -161,6 +162,7 @@ export function renderShell(root: HTMLElement): void {
                 <div class="puppet-options">
                   <label><input id="idle" type="checkbox" checked /> Idle motion</label>
                   <label title="Comic marks from the line's ! and ?">Emanata <select id="emanata"><option value="word">Last word</option><option value="sentence">Whole sentence</option><option value="off">Off</option></select></label>
+                  <label title="How the comic marks are drawn">Look <select id="emanataLook">${EMANATA_LOOKS.map(l => `<option value="${l.id}">${l.label}</option>`).join('')}</select></label>
                 </div>
               </details>
               <div id="cameraTools" hidden>
@@ -260,6 +262,9 @@ export class PuppetView {
     this.debugPuppet = new DebugPuppet(container);
     this.statusEl = byId('faceStatus');
     byId('view').addEventListener('change', (e) => void this.setMode((e.target as HTMLInputElement).value as PuppetViewMode));
+    byId<HTMLSelectElement>('emanataLook').addEventListener('change', () => {
+      if (this.host && 'emanataLook' in this.host) this.host.emanataLook = this.emanataLook;
+    });
     byId<HTMLInputElement>('idle').addEventListener('change', (e) => {
       this.idle = (e.target as HTMLInputElement).checked;
       if (this.host) this.host.idleMotion = this.idle;
@@ -271,6 +276,10 @@ export class PuppetView {
   get cueSpan(): CueSpan | null {
     const value = byId<HTMLSelectElement>('emanata').value;
     return value === 'off' ? null : value as CueSpan;
+  }
+
+  get emanataLook(): EmanataLook {
+    return byId<HTMLSelectElement>('emanataLook').value as EmanataLook;
   }
 
   get view(): PuppetViewMode {
@@ -295,6 +304,7 @@ export class PuppetView {
   private useHost(host: FaceHost): void {
     this.host = host;
     host.idleMotion = this.idle;
+    if ('emanataLook' in host) host.emanataLook = this.emanataLook;
     const interactive = this.mode !== 'debug' && !!host.navigation;
     byId('cameraTools').hidden = !interactive;
     this.renderer.setHost(host, interactive);

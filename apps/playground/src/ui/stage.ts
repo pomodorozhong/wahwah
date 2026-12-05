@@ -60,6 +60,8 @@ export class Stage {
   private readonly stopButton: HTMLButtonElement;
   private last = performance.now();
   private activeCues: Cue[] = [];
+  /** A cue the debug hook holds on screen, for comparing emanata looks. */
+  private heldCue: Cue | null = null;
 
   constructor(root: HTMLElement, readonly view: PuppetView, private readonly signal: AbortSignal, private readonly opts: StageOptions) {
     renderMode(root, {
@@ -342,6 +344,7 @@ export class Stage {
       if (p.track) controls = sampleFaceTrack(p.track, time);
       if (span) cues = cuesAt(p.cues, time, span);
     }
+    if (this.heldCue) cues = [this.heldCue];
     this.activeCues = cues;
     this.view.update(dt, controls, cues);
     this.view.showReadout(time, segment?.phoneme ?? null, this.player?.level() ?? 0);
@@ -373,6 +376,14 @@ export class Stage {
             : null,
           ...this.opts.debugState?.(),
         };
+      },
+      /** Hold one cue on screen, or release it with null, e.g. for screenshots of emanata looks. */
+      holdCue: (kind: Cue['kind'] | null, strength = 2 / 3) => {
+        this.heldCue = kind && { kind, strength, wordStartSeconds: 0, sentenceStartSeconds: 0, endSeconds: 0, srcStart: 0, wordSrcStart: 0, srcEnd: -1 };
+      },
+      /** Advance the puppet by `frames` fixed steps right now, without waiting for the display, e.g. for screenshots from a background tab. */
+      step: (frames = 1, dtSeconds = 1 / 60) => {
+        for (let i = 0; i < frames; i++) this.view.update(dtSeconds, null, this.heldCue ? [this.heldCue] : []);
       },
       /** Stop playback and hold a pose, e.g. for screenshots of the rig mapping. */
       holdPose: (c: FaceControls) => {

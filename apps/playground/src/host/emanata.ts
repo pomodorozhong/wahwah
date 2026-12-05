@@ -32,27 +32,65 @@ function jitter(seed: number): () => number {
   };
 }
 
-/**
- * Draw one emanata picture into a square of `size` pixels, centred on the head.
- * The head fills about the middle half; the marks sit around its top. `grow`
- * (0 to 1) shrinks the marks toward the head, for the pop-in and pop-out.
- */
-export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1): void {
-  const r = jitter(drawing + 1);
-  const c = size / 2;
-  g.clearRect(0, 0, size, size);
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  g.strokeStyle = INK;
-  g.fillStyle = INK;
-  const lines = kind !== 'question';
-  const asks = kind !== 'exclaim';
+/** How the marks are drawn. Each look covers all three cue kinds. */
+export const EMANATA_LOOKS = [
+  { id: 'lines', label: 'Ink lines' },
+  { id: 'manga', label: 'Manga' },
+  { id: 'sticker', label: 'Sticker' },
+  { id: 'jolt', label: 'Jolt and swirl' },
+  { id: 'tag', label: 'Symbol tag' },
+] as const;
+export type EmanataLook = (typeof EMANATA_LOOKS)[number]['id'];
 
-  if (lines) {
-    // Surprise lines: short strokes radiating from the head's upper corners, in two
-    // fans that leave the top clear, since a tightly framed view crops it.
+type Rand = () => number;
+const PAPER = '#fffaf0';
+const FONT = '"Comic Sans MS", "Chalkboard SE", system-ui, sans-serif';
+
+/** A bold glyph with a paper outline, so it reads over the cube and the backdrop. */
+function glyph(g: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, rotate: number, fill = INK): void {
+  if (px < 1) return;
+  g.save();
+  g.translate(x, y);
+  g.rotate(rotate);
+  g.font = `900 ${Math.round(px)}px ${FONT}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = px * 0.16;
+  g.strokeStyle = PAPER;
+  g.strokeText(text, 0, 0);
+  g.fillStyle = fill;
+  g.fillText(text, 0, 0);
+  g.restore();
+}
+
+/** A sweat drop, point up, `d` across. */
+function drop(g: CanvasRenderingContext2D, x: number, y: number, d: number, tilt = 0): void {
+  if (d <= 0) return;
+  g.save();
+  g.translate(x, y);
+  g.rotate(tilt);
+  g.beginPath();
+  g.moveTo(0, -d * 1.8);
+  g.quadraticCurveTo(d * 1.1, -d * 0.2, d * 0.9, d * 0.4);
+  g.arc(0, d * 0.35, d * 0.9, 0, Math.PI);
+  g.quadraticCurveTo(-d * 1.1, -d * 0.2, 0, -d * 1.8);
+  g.fillStyle = DROP;
+  g.fill();
+  g.lineWidth = Math.max(1, d * 0.25);
+  g.strokeStyle = INK;
+  g.stroke();
+  g.restore();
+}
+
+/** Ink lines: surprise lines in two fans for `!`, a question mark and a sweat drop for `?`. */
+function lines(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
+  const c = size / 2;
+  if (kind !== 'question') {
+    // Two fans from the head's upper corners leave the top clear, since a tightly framed view crops it.
     const count = 2 + Math.round(strength * 3) * 2;
     g.lineWidth = size * 0.018 * (0.6 + 0.4 * grow);
+    g.strokeStyle = INK;
     for (let i = 0; i < count; i++) {
       const t = (i + 0.5) / count;
       const degrees = t < 0.5 ? -170 + 110 * t : -120 + 110 * t;
@@ -65,40 +103,168 @@ export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: Cue
       g.stroke();
     }
   }
-
-  if (asks) {
-    // A question mark above and to the right, and a sweat drop on the other side.
-    // Both grow out from the head's edge.
-    const glyph = kind === 'interrobang' ? '?!' : '?';
+  if (kind !== 'exclaim') {
     const reach = 0.22 + 0.08 * grow;
-    g.save();
-    g.translate(c + size * reach + r() * size * 0.005, c - size * reach + r() * size * 0.005);
-    g.rotate(0.18 + r() * 0.04);
-    g.font = `900 ${Math.round(size * (0.15 + strength * 0.06) * grow)}px "Comic Sans MS", "Chalkboard SE", system-ui, sans-serif`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.lineWidth = size * 0.012;
-    g.strokeStyle = '#fffaf0';
-    g.strokeText(glyph, 0, 0);
-    g.fillText(glyph, 0, 0);
-    g.restore();
+    glyph(g, kind === 'interrobang' ? '?!' : '?', c + size * reach + r() * size * 0.005, c - size * reach + r() * size * 0.005,
+      size * (0.15 + strength * 0.06) * grow, 0.18 + r() * 0.04);
+    if (kind === 'question') drop(g, c - size * 0.3 + r() * size * 0.004, c - size * (0.1 + 0.04 * grow), size * 0.04 * grow);
+  }
+}
 
-    if (kind === 'question') {
-      const x = c - size * 0.3 + r() * size * 0.004;
-      const y = c - size * (0.1 + 0.04 * grow) + r() * size * 0.004;
-      const d = size * 0.04 * grow;
+/** Manga: a big slanted mark with tapered speed wedges for `!`, a rising cascade of question marks for `?`. */
+function manga(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
+  const c = size / 2;
+  if (kind !== 'question') {
+    // Tapered wedges burst from the head's upper-left corner.
+    const count = 3 + Math.round(strength * 2);
+    g.fillStyle = INK;
+    for (let i = 0; i < count; i++) {
+      const a = (-165 + 75 * (i + 0.5) / count) * Math.PI / 180 + r() * 0.05;
+      const from = size * 0.31;
+      const to = from + size * (0.08 + 0.05 * strength) * grow;
+      const half = size * 0.016 * grow;
+      const nx = -Math.sin(a), ny = Math.cos(a);
       g.beginPath();
-      g.moveTo(x, y - d * 1.8);
-      g.quadraticCurveTo(x + d * 1.1, y - d * 0.2, x + d * 0.9, y + d * 0.4);
-      g.arc(x, y + d * 0.35, d * 0.9, 0, Math.PI);
-      g.quadraticCurveTo(x - d * 1.1, y - d * 0.2, x, y - d * 1.8);
-      g.fillStyle = DROP;
+      g.moveTo(c + Math.cos(a) * from, c + Math.sin(a) * from);
+      g.lineTo(c + Math.cos(a) * to + nx * half, c + Math.sin(a) * to + ny * half);
+      g.lineTo(c + Math.cos(a) * to - nx * half, c + Math.sin(a) * to - ny * half);
+      g.closePath();
       g.fill();
-      g.lineWidth = size * 0.01;
-      g.strokeStyle = INK;
-      g.stroke();
     }
   }
+  if (kind === 'question') {
+    // Three marks rise and grow, like a thought working itself out.
+    [[0.2, -0.2, 0.08], [0.28, -0.27, 0.12], [0.37, -0.22, 0.17]].forEach(([x, y, px], i) => {
+      if (grow < 0.4 + i * 0.25 && i > 0) return;
+      glyph(g, '?', c + size * x + r() * size * 0.004, c + size * y, size * px * (0.7 + 0.3 * grow) * (0.85 + 0.25 * strength), -0.2 + i * 0.2 + r() * 0.05);
+    });
+  } else {
+    glyph(g, kind === 'interrobang' ? '!?' : '!', c + size * 0.3, c - size * 0.26, size * (0.2 + 0.06 * strength) * grow, 0.22 + r() * 0.04);
+  }
+}
+
+/** Sticker: a flat yellow starburst for `!`, a thought cloud for `?`. */
+function sticker(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
+  const c = size / 2;
+  const x = c + size * 0.29, y = c - size * 0.27;
+  const R = size * (0.1 + 0.025 * strength) * grow;
+  if (R <= 1) return;
+  g.lineJoin = 'round';
+  g.lineWidth = size * 0.01;
+  g.strokeStyle = INK;
+  if (kind === 'question') {
+    // Trail of bubbles from the head to the cloud.
+    for (const [bx, by, br] of [[0.17, -0.15, 0.015], [0.21, -0.19, 0.022]]) {
+      g.beginPath();
+      g.arc(c + size * bx, c + size * by, size * br * grow, 0, Math.PI * 2);
+      g.fillStyle = PAPER;
+      g.fill();
+      g.stroke();
+    }
+    const puffs = 7;
+    const ring = (fill: boolean) => {
+      g.beginPath();
+      for (let i = 0; i < puffs; i++) {
+        const a = (i / puffs) * Math.PI * 2;
+        g.moveTo(x + Math.cos(a) * R * 0.75 + R * 0.42, y + Math.sin(a) * R * 0.6);
+        g.arc(x + Math.cos(a) * R * 0.75, y + Math.sin(a) * R * 0.6, R * 0.42, 0, Math.PI * 2);
+      }
+      if (fill) { g.fillStyle = PAPER; g.fill(); } else { g.lineWidth = size * 0.02; g.stroke(); }
+    };
+    ring(false);
+    ring(true);
+    glyph(g, '?', x, y, R * 1.1, r() * 0.06);
+  } else {
+    const points = 12;
+    g.beginPath();
+    for (let i = 0; i < points * 2; i++) {
+      const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
+      const radius = i % 2 ? R * 0.68 : R * (1 + r() * 0.12);
+      g.lineTo(x + Math.cos(a) * radius, y + Math.sin(a) * radius);
+    }
+    g.closePath();
+    g.fillStyle = '#ffd84a';
+    g.fill();
+    g.stroke();
+    glyph(g, kind === 'interrobang' ? '?!' : '!', x, y + R * 0.05, R * (kind === 'interrobang' ? 0.95 : 1.25), 0.12 + r() * 0.05);
+  }
+}
+
+/** Jolt and swirl: shake arcs and flying sweat beads for `!`, a dizzy spiral for `?`. */
+function jolt(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
+  const c = size / 2;
+  g.lineCap = 'round';
+  g.strokeStyle = INK;
+  if (kind !== 'question') {
+    g.lineWidth = size * 0.014;
+    const rings = 1 + Math.round(strength * 2);
+    for (const side of [0, Math.PI]) {
+      for (let k = 0; k < rings; k++) {
+        const radius = size * (0.33 + k * 0.045 * grow) + r() * size * 0.004;
+        const spread = (0.28 + 0.06 * k) * grow;
+        g.beginPath();
+        g.arc(c, c + size * 0.02, radius, side - spread, side + spread);
+        g.stroke();
+      }
+    }
+    for (let i = 0; i < 2 + Math.round(strength); i++) {
+      const a = (-150 + i * 22) * Math.PI / 180;
+      const d = size * (0.33 + 0.06 * grow + i * 0.02);
+      drop(g, c + Math.cos(a) * d, c + Math.sin(a) * d, size * 0.022 * grow, a + Math.PI / 2);
+    }
+  }
+  if (kind !== 'exclaim') {
+    const x = c + size * 0.27, y = c - size * 0.28;
+    const turns = 2.6;
+    g.lineWidth = size * 0.013;
+    g.beginPath();
+    const spin = r() * 0.6;
+    for (let t = 0; t <= 1.0001; t += 0.02) {
+      const a = t * turns * Math.PI * 2 + spin;
+      const radius = size * 0.075 * grow * t;
+      g.lineTo(x + Math.cos(a) * radius, y + Math.sin(a) * radius * 0.7);
+    }
+    g.stroke();
+    if (kind === 'interrobang') glyph(g, '?', x + size * 0.09 * grow, y - size * 0.06, size * 0.09 * grow, 0.2);
+  }
+}
+
+/** Symbol tag: one clean mark in a small rounded tag that points at the head, like a game's status icon. */
+function tag(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
+  const c = size / 2;
+  const w = size * (kind === 'interrobang' ? 0.15 : 0.11) * grow, h = size * 0.11 * grow;
+  if (w <= 1) return;
+  const x = c + size * 0.2, y = c - size * 0.34 + (1 - grow) * size * 0.05;
+  const fill = kind === 'exclaim' ? '#e8553d' : kind === 'question' ? '#3d7be8' : '#8b4fd1';
+  g.beginPath();
+  g.roundRect(x - w / 2, y - h / 2, w, h, h * 0.3);
+  g.moveTo(x - h * 0.15, y + h / 2);
+  g.lineTo(x - h * 0.3, y + h * 0.78);
+  g.lineTo(x + h * 0.12, y + h / 2);
+  g.fillStyle = fill;
+  g.fill();
+  g.lineWidth = size * 0.008;
+  g.strokeStyle = INK;
+  g.stroke();
+  g.font = `900 ${Math.round(h * 0.8)}px system-ui, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#fff';
+  g.fillText(kind === 'exclaim' ? '!'.repeat(Math.max(1, Math.round(strength * 3))) : kind === 'question' ? '?' : '?!', x, y + h * 0.04 + r() * 0.5);
+}
+
+const LOOKS: Record<EmanataLook, typeof lines> = { lines, manga, sticker, jolt, tag };
+
+/**
+ * Draw one emanata picture into a square of `size` pixels, centred on the head.
+ * The head fills about the middle half; the marks sit around its top. `grow`
+ * (0 to 1) shrinks the marks toward the head, for the pop-in and pop-out.
+ */
+export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'lines'): void {
+  g.clearRect(0, 0, size, size);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  LOOKS[look](g, size, kind, strength, jitter(drawing + 1), grow);
 }
 
 const cueKey = (cue: Cue) => `${cue.kind}|${cue.strength}|${cue.srcEnd}`;
@@ -120,6 +286,8 @@ export class Emanata {
   private shown: { cue: Cue; age: number; step: number; out: number } | null = null;
   private clock = 0;
   private drawing = 0;
+  /** How the marks are drawn; a change shows from the next drawing. */
+  look: EmanataLook = 'lines';
 
   constructor(private readonly pixels = 512) {
     this.sprite.renderOrder = 10;
@@ -159,7 +327,7 @@ export class Emanata {
     this.sprite.scale.set(size, size, 1);
     this.drawing++;
     const picture = this.picture ??= this.makePicture();
-    drawEmanata(picture.canvas.getContext('2d')!, this.pixels, now.cue.kind, now.cue.strength, this.drawing, grow);
+    drawEmanata(picture.canvas.getContext('2d')!, this.pixels, now.cue.kind, now.cue.strength, this.drawing, grow, this.look);
     picture.texture.needsUpdate = true;
     this.sprite.visible = true;
   }
