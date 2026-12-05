@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Box3, Vector3 } from 'three';
 import { cubeStudies as designs } from '../scripts/tofu/cubes.mjs';
-import { actingChannels, jawWeights } from '../scripts/tofu/mesh.mjs';
+import { jawWeights } from '../scripts/tofu/mesh.mjs';
 import { StudyMotion } from '../src/host/studyMotion';
 import { NEUTRAL } from 'wahwah/performance';
 
@@ -85,7 +85,7 @@ it.each(designs)('$name moves different body regions and articulates vowels sepa
 });
 
 it.each(designs)('$name can aim the eyes while holding the brows, and lift the brows while holding the eyes', design => {
-  const travel = Object.fromEntries(actingChannels.map(c => [c, 0]));
+  const travel = Object.fromEntries(['gazeLeft','gazeRight','gazeUp','gazeDown','browAccent'].map(c => [c, 0]));
   design.build({part(_name, geometry, {expression} = {}) {
     if (!expression) return;
     const positions = geometry.attributes.position;
@@ -124,4 +124,31 @@ it('lets a trailing body part finish its stroke after the mouth closes', () => {
   expect(motion.follow).toBeGreaterThan(motion.drive + .1);
   for (let i=0; i<100; i++) motion.update(NEUTRAL, 1/60);
   expect(motion.follow).toBeLessThan(.001);
+});
+
+it.each(designs)('$name reacts by reshaping its own eyes and brows, and draws the wavy mouth only for confusion', design => {
+  for (const channel of ['shock', 'confusion']) {
+    const moved = new Map(), spread = new Map();
+    design.build({part(name, geometry, {expression} = {}) {
+      if (!expression) return;
+      const positions = geometry.attributes.position;
+      const rest = [], posed = [];
+      let travel = 0;
+      for (let i=0; i<positions.count; i++) {
+        const p = new Vector3().fromBufferAttribute(positions,i);
+        const q = expression(p.clone(),channel,i);
+        rest.push(p); posed.push(q);
+        travel = Math.max(travel, q.distanceTo(p));
+      }
+      const size = points => new Box3().setFromPoints(points).getSize(new Vector3()).length();
+      moved.set(name, Math.max(moved.get(name) ?? 0, travel));
+      spread.set(name, [size(rest), size(posed)]);
+    }});
+    expect(moved.get('Printed eye')).toBeGreaterThan(.05);
+    expect(moved.get('Frog brow')).toBeGreaterThan(.04);
+    const [restMouth, posedMouth] = spread.get('Confusion mouth');
+    expect(restMouth).toBeLessThan(.001);
+    if (channel === 'confusion') expect(posedMouth).toBeGreaterThan(.3);
+    else expect(posedMouth).toBeLessThan(.001);
+  }
 });

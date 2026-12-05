@@ -1,6 +1,7 @@
-// Ink art traced from the user's reference drawing of a gumdrop-shaped head
-// in two panels, "Shock" and "Confusion": the head's outline, each panel's face,
-// and each panel's emanata. Every stroke was traced over the drawing in its own
+// Emanata traced from the user's reference drawing of a gumdrop-shaped head
+// in two panels, "Shock" and "Confusion": the head's outline, which places the
+// marks, and each panel's marks. (Tofu's matching faces are in
+// scripts/tofu/cube-reactions.mjs.) Every stroke was traced over the drawing in its own
 // pixels (a 496 × 240 image) and is stored here in head units: x from the middle
 // of the head's feet, y up from the feet as negative, both divided by the
 // distance between the feet. So 1 is the head's width at its base.
@@ -16,36 +17,12 @@ const CONFUSION_PANEL: Panel = { x: 388.55, y: 167, width: 127.3 };
 
 const traced = (panel: Panel, pts: Pt[]): Stroke => pts.map(([x, y]) => [(x - panel.x) / panel.width, (y - panel.y) / panel.width]);
 
-/** The head: an open arch with no base line, as in the Shock panel. */
+/** The head the marks were drawn around: an open arch with no base line, as in the Shock panel. */
 export const HEAD: Stroke = traced(SHOCK_PANEL, [
   [48.4, 168], [52, 148], [59.8, 128.2], [75, 90], [94.9, 67.2], [117.7, 59.6], [139, 65], [159.4, 82.5], [169.3, 113], [174.6, 143.5], [180.7, 175.5],
 ]);
 /** How tall the head is, in head units. */
 export const HEAD_HEIGHT = -Math.min(...HEAD.map(p => p[1]));
-
-/** The reference stroke width, in head units. */
-export const INK_WIDTH = 5.5 / SHOCK_PANEL.width;
-
-/** The Shock face: raised arcs for eyes with a pupil under each, and a tilted open O for the mouth. */
-export const SHOCK_FACE = {
-  eyes: [
-    traced(SHOCK_PANEL, [[81.5, 120], [79.5, 106], [86, 98], [94, 96], [102, 100], [106.5, 108], [107.8, 114]]),
-    traced(SHOCK_PANEL, [[130.7, 117.6], [130, 106.9], [133, 101], [139, 98.5], [149.8, 100.8], [156.6, 110]]),
-  ],
-  pupils: traced(SHOCK_PANEL, [[97.2, 111.4], [143.7, 113.7]]),
-  pupilRadius: 2.8 / SHOCK_PANEL.width,
-  /** Centre, radii and tilt (radians) of the O. */
-  mouth: { center: traced(SHOCK_PANEL, [[117.5, 150]])[0], rx: 25.5 / SHOCK_PANEL.width, ry: 17.5 / SHOCK_PANEL.width, tilt: -0.22 },
-};
-
-/** The Confusion face: squeezed > < eyes and a wavy, worried mouth. */
-export const CONFUSION_FACE = {
-  eyes: [
-    traced(CONFUSION_PANEL, [[363.8, 92.3], [371.4, 96], [379, 102.2], [369.9, 109], [352.3, 112]]),
-    traced(CONFUSION_PANEL, [[418.7, 89.2], [404.2, 99.9], [409.5, 105.2], [421.7, 109.8]]),
-  ],
-  mouth: traced(CONFUSION_PANEL, [[360.7, 141.8], [369.9, 133.4], [379, 138], [388.2, 135], [400.4, 127.3], [409.5, 131.9], [414.1, 139.5]]),
-};
 
 /** The Shock emanata: one stroke of three spikes at the head's upper right. */
 export const SHOCK_MARK: Stroke = traced(SHOCK_PANEL, [

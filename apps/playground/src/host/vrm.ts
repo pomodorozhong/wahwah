@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMExpressionMorphTargetBind, VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
-import { NEUTRAL, type Cue, type FaceControls } from 'wahwah/performance';
+import { NEUTRAL, type Cue, type CueKind, type FaceControls } from 'wahwah/performance';
 import type { FaceHost } from './host';
 import { Blinker, controlsToVrmVisemes } from './mappings';
 import { FaceNavigation } from './faceNavigation';
@@ -12,6 +12,30 @@ import { StudyMotion } from './studyMotion';
 import { Emanata, type EmanataLook } from './emanata';
 
 const TOFU_CAMERA = new THREE.Vector3(0.43, 0.31, 1).normalize();
+
+/** Tofu's reaction faces, after the user's reference drawing (scripts/tofu/cube-reactions.mjs). */
+type ReactionFace = 'shock' | 'confusion';
+const REACTION_FACES = ['shock', 'confusion'] as const;
+const reactionFace = (kind: CueKind | null): ReactionFace | null => kind === 'question' ? 'confusion' : kind ? 'shock' : null;
+/** How long a reaction face takes to morph in, and to morph back out. */
+const REACTION_IN_SECONDS = 0.18;
+const REACTION_OUT_SECONDS = 0.3;
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
+
+/**
+ * The mouth during a reaction, still moving with the voice: opened into a
+ * round O for Shock, and barely opening under the wavy line for Confusion.
+ * `amount` is each face's eased weight, so the mouth blends in with the face.
+ */
+function reactionMouth(c: FaceControls, amount: Record<ReactionFace, number>): FaceControls {
+  const shock = amount.shock, calm = 1 - 0.7 * amount.confusion;
+  return {
+    ...c,
+    jawOpen: (c.jawOpen + shock * (0.6 - 0.6 * c.jawOpen)) * calm,
+    lipRound: c.lipRound + shock * Math.max(0, 0.8 - c.lipRound),
+    lipWidth: c.lipWidth * (1 - 0.7 * shock),
+  };
+}
 
 export class VrmFace implements FaceHost {
   readonly scene = new THREE.Scene();
@@ -37,7 +61,10 @@ export class VrmFace implements FaceHost {
   private readonly extent = new THREE.Vector3();
   private poseClock = 0;
   /** The cube is taller than the gumdrop the marks were drawn around, with square shoulders. */
-  private readonly emanata = new Emanata(512, { height: 1.22, spread: 1.12 });
+  private readonly emanata = new Emanata(512, { height: 1.1, spread: 1.15 });
+  /** How far each reaction face has morphed in, linear and eased. */
+  private readonly reactionProgress: Record<ReactionFace, number> = { shock: 0, confusion: 0 };
+  private readonly reactionAmount: Record<ReactionFace, number> = { shock: 0, confusion: 0 };
   /** The emanata picture's width: twice the resting cube, so the head fills about its middle half. */
   private emanataSize = 1;
   private readonly headBox = new THREE.Box3();
@@ -145,7 +172,7 @@ export class VrmFace implements FaceHost {
   private applyMouth(): void {
     const em = this.vrm?.expressionManager;
     let angle = 0;
-    for (const [name, w] of Object.entries(controlsToVrmVisemes(this.controls))) {
+    for (const [name, w] of Object.entries(controlsToVrmVisemes(reactionMouth(this.controls, this.reactionAmount)))) {
       em?.setValue(name, w);
       angle += (this.jawAngles.get(name) ?? 0) * w;
     }
@@ -155,7 +182,16 @@ export class VrmFace implements FaceHost {
   update(dtSeconds: number): void {
     if (!this.vrm) return;
     this.elapsed += dtSeconds;
-    const blink = this.idleMotion ? this.blinker.update(dtSeconds) : 0;
+    // The reaction face follows the emanata on screen, morphing in and out
+    // with an ease rather than switching; it holds the blink and brow lift.
+    const face = reactionFace(this.emanata.reaction);
+    for (const name of REACTION_FACES) {
+      const seconds = face === name ? REACTION_IN_SECONDS : -REACTION_OUT_SECONDS;
+      this.reactionProgress[name] = Math.min(1, Math.max(0, this.reactionProgress[name] + dtSeconds / seconds));
+      this.reactionAmount[name] = smoothstep(this.reactionProgress[name]);
+    }
+    const reacting = Math.max(this.reactionAmount.shock, this.reactionAmount.confusion);
+    const blink = this.idleMotion ? this.blinker.update(dtSeconds) * (1 - reacting) : 0;
     const breath = this.idleMotion ? .05 * (1 - Math.cos(this.elapsed * 2)) : 0;
     this.body?.update(this.controls, dtSeconds, breath);
     const fps = this.body?.timing.fps;
@@ -173,12 +209,13 @@ export class VrmFace implements FaceHost {
         expressions?.setValue('gazeRight', Math.max(0, x));
         expressions?.setValue('gazeDown', Math.max(0, -y));
         expressions?.setValue('gazeUp', Math.max(0, y));
-        expressions?.setValue('browAccent', this.body.brow);
+        expressions?.setValue('browAccent', this.body.brow * (1 - reacting));
       }
       this.poseClock = fps ? this.poseClock % (1/fps) : 0;
     }
     const neck = this.vrm.humanoid.getNormalizedBoneNode('neck');
     this.vrm.expressionManager?.setValue('blink', blink);
+    for (const name of REACTION_FACES) this.vrm.expressionManager?.setValue(name, this.reactionAmount[name]);
     neck?.rotation.set(0, 0, 0);
     this.vrm.update(dtSeconds);
     // The cube leans and squashes through morph shapes, not bones, so follow the

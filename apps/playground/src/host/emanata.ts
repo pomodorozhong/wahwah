@@ -53,8 +53,8 @@ type Rand = () => number;
  * marks keep their place relative to the top of the head.
  */
 export interface HeadShape { height: number; spread: number }
-/** The reference drawing's gumdrop head. */
-export const GUMDROP_HEAD: HeadShape = { height: HEAD_HEIGHT, spread: 1 };
+/** The head in the reference drawing. */
+export const REFERENCE_HEAD: HeadShape = { height: HEAD_HEIGHT, spread: 1 };
 
 /** The mark scaled about its own middle by `scale`, each point nudged by up to `boil` head units. */
 function place(mark: Stroke, scale: number, boil: number, r: Rand): Stroke {
@@ -67,7 +67,7 @@ function place(mark: Stroke, scale: number, boil: number, r: Rand): Stroke {
  * The head fills about the middle half; the marks sit around its top. `grow`
  * (0 to 1) shrinks each mark about its own middle, for the pop-in and pop-out.
  */
-export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'regular', head: HeadShape = GUMDROP_HEAD): void {
+export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'regular', head: HeadShape = REFERENCE_HEAD): void {
   g.clearRect(0, 0, size, size);
   const r = jitter(drawing + 1);
   // Head units to pixels: the head is half the picture wide, its middle at the picture's middle.
@@ -101,14 +101,14 @@ export class Emanata {
   /** How the marks are drawn; a change shows from the next drawing. */
   look: EmanataLook = 'regular';
 
-  constructor(private readonly pixels = 512, private readonly head: HeadShape = GUMDROP_HEAD) {
+  constructor(private readonly pixels = 512, private readonly head: HeadShape = REFERENCE_HEAD) {
     this.sprite.renderOrder = 10;
     this.sprite.visible = false;
   }
 
-  /** The kind of reaction on screen, through its pop-in and pop-out, or null; a host's face can match it. */
+  /** The kind of reaction on screen, from its pop-in until its pop-out starts, or null; a host's face can ease along with it. */
   get reaction(): CueKind | null {
-    return this.shown?.cue.kind ?? null;
+    return this.shown && this.shown.out < 0 ? this.shown.cue.kind : null;
   }
 
   /** The cues active now. The first one is drawn. */
