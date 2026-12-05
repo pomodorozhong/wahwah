@@ -4,11 +4,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMExpressionMorphTargetBind, VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
-import { NEUTRAL, type FaceControls } from 'wahwah/performance';
+import { NEUTRAL, type Cue, type FaceControls } from 'wahwah/performance';
 import type { FaceHost } from './host';
 import { Blinker, controlsToVrmVisemes } from './mappings';
 import { FaceNavigation } from './faceNavigation';
 import { StudyMotion } from './studyMotion';
+import { Emanata } from './emanata';
 
 const TOFU_CAMERA = new THREE.Vector3(0.43, 0.31, 1).normalize();
 
@@ -35,6 +36,7 @@ export class VrmFace implements FaceHost {
   private readonly jawAngles = new Map<string, number>();
   private readonly extent = new THREE.Vector3();
   private poseClock = 0;
+  private readonly emanata = new Emanata();
 
   constructor() {
     this.scene.background = new THREE.Color(0xf4dab2);
@@ -48,6 +50,7 @@ export class VrmFace implements FaceHost {
     this.softbox.position.set(-2, 3, 5);
     this.scene.add(this.softbox);
     this.scene.add(this.camera); // so lookAt can target it
+    this.scene.add(this.emanata.sprite);
   }
 
   async load(url: string, label: string): Promise<void> {
@@ -91,6 +94,9 @@ export class VrmFace implements FaceHost {
         bounds.getCenter(this.focus);
       }
       this.frame(this.focus);
+      // Emanata sit around the resting cube, so the head fills about the middle half.
+      const rest = new THREE.Box3().setFromObject(vrm.scene, true);
+      this.emanata.place(rest.getCenter(new THREE.Vector3()), 2 * Math.max(rest.max.x - rest.min.x, rest.max.y - rest.min.y));
       this.status = '';
     } catch (e) {
       if (id === this.loadId) this.status = `Could not load ${label}: ${(e as Error).message}`;
@@ -99,6 +105,10 @@ export class VrmFace implements FaceHost {
 
   setControls(c: FaceControls): void {
     this.controls = c;
+  }
+
+  setCues(cues: readonly Cue[]): void {
+    this.emanata.setCues(cues);
   }
 
   /** The mandible travels on its hinge arc, so remove the embedded vowel
@@ -159,6 +169,7 @@ export class VrmFace implements FaceHost {
     this.vrm.expressionManager?.setValue('blink', blink);
     neck?.rotation.set(0, 0, 0);
     this.vrm.update(dtSeconds);
+    this.emanata.update(dtSeconds);
   }
 
   resize(w: number, h: number): void {

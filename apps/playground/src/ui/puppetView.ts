@@ -5,7 +5,7 @@ import './style.css';
 import './writing-spread.css';
 import './settings.css';
 import './script-editor.css';
-import { type FaceControls } from 'wahwah/performance';
+import { type Cue, type CueSpan, type FaceControls } from 'wahwah/performance';
 import { MotionTracker, type FaceMotion } from '../puppet/motion';
 import { ControlFollower } from '../host/follower';
 import { DebugPuppet } from '../host/debug';
@@ -161,6 +161,7 @@ export function renderShell(root: HTMLElement): void {
                 <div class="puppet-options">
                   <label><input id="puppet" type="checkbox" checked /> Puppet output</label>
                   <label><input id="idle" type="checkbox" checked /> Idle motion</label>
+                  <label title="Comic marks from the line's ! and ?">Emanata <select id="emanata"><option value="word">Last word</option><option value="sentence">Whole sentence</option><option value="off">Off</option></select></label>
                 </div>
               </details>
               <div id="cameraTools" hidden>
@@ -273,6 +274,12 @@ export class PuppetView {
     return this.puppetEl.checked;
   }
 
+  /** Which span the emanata cover, or null when they are off. */
+  get cueSpan(): CueSpan | null {
+    const value = byId<HTMLSelectElement>('emanata').value;
+    return value === 'off' ? null : value as CueSpan;
+  }
+
   get view(): PuppetViewMode {
     return this.mode;
   }
@@ -318,7 +325,7 @@ export class PuppetView {
    * Advance one frame. Pass controls to follow them exactly, or null to let
    * the face keep easing (e.g. back to neutral after stop).
    */
-  update(dtSeconds: number, controls: FaceControls | null): FaceMotion {
+  update(dtSeconds: number, controls: FaceControls | null, cues: readonly Cue[] = []): FaceMotion {
     if (controls) this.follower.follow(controls);
     this.follower.tick(dtSeconds);
     const motion = this.motion.update(this.follower.controls, dtSeconds);
@@ -327,6 +334,7 @@ export class PuppetView {
       this.debugPuppet.render(motion, this.puppetEnabled);
     } else {
       this.host?.setControls(this.follower.controls);
+      this.host?.setCues?.(cues);
       this.renderer.render(dtSeconds);
       if (this.host) this.showStatus(this.host.status);
     }

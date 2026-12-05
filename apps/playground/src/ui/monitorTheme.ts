@@ -38,6 +38,8 @@ export const MONITOR_COLORS = {
   threshold: '#b8871c',
   /** The part of a line the cut removed. */
   removed: '#efe2b8',
+  /** A cue from the line's ! or ?, behind the emanata. */
+  cue: '#d9735b66',
 };
 
 /** Lay out the shared time-series plot below its phoneme band and above its time axis. */

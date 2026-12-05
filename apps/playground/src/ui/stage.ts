@@ -2,7 +2,7 @@
 // puppet view from its face-control track. Each playground page supplies its
 // own panel and a compile() callback that returns a rendered Rust performance.
 
-import { segmentAt, sampleFaceTrack, type PerformanceSegment, type RenderedUtterance, type Timeline, type FaceControlTrack, type FaceControls } from 'wahwah/performance';
+import { cuesAt, cueStartSeconds, segmentAt, sampleFaceTrack, type Cue, type PerformanceSegment, type RenderedUtterance, type Timeline, type FaceControlTrack, type FaceControls } from 'wahwah/performance';
 import { rmsEnvelope, syncReport, type SyncReport } from '../analysis';
 import { Player } from '../playback';
 import { fitCurves, type FitPlotData } from './fitCurves';
@@ -30,6 +30,8 @@ export interface Prepared {
   sampleRate: number;
   envelope: number[];
   track: FaceControlTrack | null;
+  /** Timed cues from the line's ! and ?, for the emanata. */
+  cues: Cue[];
   report: SyncReport | null;
 }
 
@@ -57,6 +59,7 @@ export class Stage {
   private readonly timeline: HTMLCanvasElement;
   private readonly stopButton: HTMLButtonElement;
   private last = performance.now();
+  private activeCues: Cue[] = [];
 
   constructor(root: HTMLElement, readonly view: PuppetView, private readonly signal: AbortSignal, private readonly opts: StageOptions) {
     renderMode(root, {
@@ -127,6 +130,7 @@ export class Stage {
       sampleRate,
       envelope: rmsEnvelope(audio, sampleRate),
       track,
+      cues: utterance.cues ?? [],
       report: track ? syncReport(audio, sampleRate, track) : null,
     };
     this.prepared = p;
@@ -294,6 +298,24 @@ export class Stage {
       g.textAlign = 'left';
     }
 
+    // Cue bands along the bottom, over the span the emanata use.
+    const cueSpan = this.view.cueSpan;
+    if (cueSpan) {
+      g.setLineDash([]);
+      g.font = '10px system-ui, sans-serif';
+      g.textBaseline = 'bottom';
+      for (const cue of p.cues) {
+        const left = x(cueStartSeconds(cue, cueSpan));
+        const right = x(cue.endSeconds);
+        g.fillStyle = MONITOR_COLORS.cue;
+        g.fillRect(left, bottom - 12, Math.max(2, right - left), 12);
+        g.fillStyle = MONITOR_COLORS.foreground;
+        g.textAlign = 'left';
+        const label = { exclaim: '!', question: '?', interrobang: '?!' }[cue.kind];
+        if (right - left > 12) g.fillText(label, left + 3, bottom - 1);
+      }
+    }
+
     // Skip labels that cannot fit, especially when the plot is narrow.
     g.setLineDash([]);
     g.font = '10px ui-monospace, monospace';
@@ -320,11 +342,15 @@ export class Stage {
     const p = this.prepared;
     let segment: PerformanceSegment | null = null;
     let controls: FaceControls | null = null;
+    let cues: Cue[] = [];
+    const span = this.view.cueSpan;
     if (time !== null && p) {
       segment = segmentAt(p.performance, time);
       if (p.track) controls = sampleFaceTrack(p.track, time);
+      if (span) cues = cuesAt(p.cues, time, span);
     }
-    this.view.update(dt, controls);
+    this.activeCues = cues;
+    this.view.update(dt, controls, cues);
     this.view.showReadout(time, segment?.phoneme ?? null, this.player?.level() ?? 0);
     this.drawTimeline(time);
     this.opts.onFrame?.(time, segment);
@@ -345,6 +371,8 @@ export class Stage {
           generatorRuns: this.generatorRuns,
           playCount: this.playCount,
           report: this.prepared?.report ?? null,
+          cues: this.prepared?.cues ?? [],
+          activeCues: this.activeCues.map(c => c.kind),
           engine: this.prepared?.engine ?? null,
           view: this.view.view,
           motion: this.view.motion.current,
