@@ -1,6 +1,6 @@
 // Emanata: the comic marks around a head that show a reaction, drawn from the
-// performance's timed cues. A simple worked example, not final art: surprise
-// lines for `!`, a question mark and a sweat drop for `?`, both for `?!`.
+// performance's timed cues. A worked example: a shock burst for `!`, a spinning
+// spiral for `?`, both for `?!`, in solid black curves.
 // Drawings are swapped "on twos" (a new drawing every 2 frames at 24 fps) and
 // held in between, with a slight jitter so each new drawing boils like ink.
 // Like the brows, a reaction eases in and out, but in held drawings: it pops in
@@ -31,63 +31,54 @@ function jitter(seed: number): () => number {
   };
 }
 
-/** How the marks are drawn. Each look covers all three cue kinds. */
+/**
+ * How the marks are drawn. Every look is the same idea in thick black marker,
+ * made only of curves: a shock burst at the head's upper-right corner for `!`,
+ * a spinning spiral that winds in to its upper-left corner for `?`, both for `?!`.
+ * The looks differ in weight, count and how the strokes are cut.
+ */
 export const EMANATA_LOOKS = [
-  { id: 'marker', label: 'Shock and spiral' },
-  { id: 'lines', label: 'Ink lines' },
-  { id: 'brush', label: 'Brush strokes' },
-  { id: 'flash', label: 'Thin flash' },
-  { id: 'ticks', label: 'Bold ticks' },
-  { id: 'double', label: 'Double lines' },
-  { id: 'sketch', label: 'Pencil sketch' },
-  { id: 'zigzag', label: 'Zigzag shock' },
+  { id: 'spiral', label: 'Shock and spiral' },
+  { id: 'bold', label: 'Bold' },
+  { id: 'fine', label: 'Fine' },
+  { id: 'broken', label: 'Broken' },
+  { id: 'brush', label: 'Brush pen' },
+  { id: 'twin', label: 'Twin' },
 ] as const;
 export type EmanataLook = (typeof EMANATA_LOOKS)[number]['id'];
 
 type Rand = () => number;
 type Pt = [number, number];
-const PAPER = '#fffaf0';
 
-/**
- * A look is one pen. Every mark (the surprise lines, ?, !, ?! and the sweat
- * drop) is a stroke drawn with it, so they share the stroke's shape, its
- * width, and one outline colour and thickness.
- */
-interface Pen {
-  /** The shape of every stroke. */
-  stroke: 'plain' | 'brush' | 'double' | 'sketch' | 'zigzag';
+interface Variant {
   /** Stroke width, as a fraction of the picture. */
   width: number;
-  /** The paper outline around every stroke, as a multiple of the stroke width; 0 for none. */
-  outline: number;
-  /** How many surprise lines, and how long, relative to Ink lines. */
-  count: number;
-  length: number;
+  /** A brush pen tapers each stroke to thin ends; a marker keeps one width. */
+  brush: boolean;
+  /** How many spikes the burst has, and its size relative to the default. */
+  spikes: number;
+  burst: number;
+  /** `joined`: one stroke round the burst. `spikes`: each spike its own stroke, not touching at the dips. `flanks`: each side of a spike its own stroke. */
+  cut: 'joined' | 'spikes' | 'flanks';
+  /** Loops in the spiral at the weakest cue, how tall they are, and whether each loop is its own stroke. */
+  loops: number;
+  coil: number;
+  brokenCoil: boolean;
+  /** Two smaller bursts and two smaller spirals instead of one of each. */
+  twin: boolean;
 }
 
-const PENS: Record<Exclude<EmanataLook, 'marker'>, Pen> = {
-  lines: { stroke: 'plain', width: 0.018, outline: 0, count: 1, length: 1 },
-  brush: { stroke: 'brush', width: 0.017, outline: 0, count: 1, length: 1.15 },
-  flash: { stroke: 'plain', width: 0.009, outline: 0, count: 1.7, length: 1.5 },
-  ticks: { stroke: 'plain', width: 0.034, outline: 0, count: 0.6, length: 0.55 },
-  double: { stroke: 'double', width: 0.016, outline: 0, count: 0.8, length: 1 },
-  sketch: { stroke: 'sketch', width: 0.012, outline: 0, count: 1, length: 1.1 },
-  zigzag: { stroke: 'zigzag', width: 0.014, outline: 0, count: 0.8, length: 1.2 },
+const VARIANTS: Record<EmanataLook, Variant> = {
+  spiral: { width: 0.024, brush: false, spikes: 3, burst: 1, cut: 'joined', loops: 2, coil: 1, brokenCoil: false, twin: false },
+  bold: { width: 0.038, brush: false, spikes: 3, burst: 1.2, cut: 'joined', loops: 1, coil: 1.35, brokenCoil: false, twin: false },
+  fine: { width: 0.012, brush: false, spikes: 6, burst: 0.95, cut: 'joined', loops: 4, coil: 0.75, brokenCoil: false, twin: false },
+  broken: { width: 0.022, brush: false, spikes: 4, burst: 1.05, cut: 'spikes', loops: 2, coil: 1, brokenCoil: true, twin: false },
+  brush: { width: 0.022, brush: true, spikes: 4, burst: 1.1, cut: 'flanks', loops: 2, coil: 1.1, brokenCoil: false, twin: false },
+  twin: { width: 0.02, brush: false, spikes: 3, burst: 0.62, cut: 'joined', loops: 2, coil: 0.7, brokenCoil: false, twin: true },
 };
 
-/** A stroke to draw: its points, whether it closes, and the fill inside a closed one. */
-interface Mark { pts: Pt[]; closed?: boolean; fill?: string }
-
-function lerp(a: Pt, b: Pt, steps: number): Pt[] {
-  return Array.from({ length: steps + 1 }, (_, i) => [a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps]);
-}
-
-function cubic(p0: Pt, p1: Pt, p2: Pt, p3: Pt, steps: number): Pt[] {
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const t = i / steps, u = 1 - t;
-    return [0, 1].map(k => u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k]) as Pt;
-  });
-}
+/** A stroke's centre line. */
+type Stroke = Pt[];
 
 function quad(p0: Pt, p1: Pt, p2: Pt, steps: number): Pt[] {
   return Array.from({ length: steps + 1 }, (_, i) => {
@@ -96,234 +87,145 @@ function quad(p0: Pt, p1: Pt, p2: Pt, steps: number): Pt[] {
   });
 }
 
-/** Move unit-sized points to (x, y), `h` tall, turned by `rotate`. */
-function place(pts: Pt[], x: number, y: number, h: number, rotate: number): Pt[] {
-  const cos = Math.cos(rotate), sin = Math.sin(rotate);
-  return pts.map(([px, py]) => [x + (px * cos - py * sin) * h, y + (px * sin + py * cos) * h]);
-}
+const mix = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-/** A question mark's hook and stem, and its dot, in a unit box. */
-const QUESTION: Pt[] = [
-  ...cubic([-0.28, -0.22], [-0.3, -0.56], [0.32, -0.58], [0.3, -0.24], 18),
-  ...quad([0.3, -0.24], [0.27, -0.02], [0.02, 0.06], 8).slice(1),
-  ...lerp([0.02, 0.06], [0, 0.22], 3).slice(1),
-];
-// As tall as the question mark, with its dot on the same line.
-const EXCLAIM: Pt[] = lerp([0.01, -0.54], [0, 0.22], 8);
-const MARK_DOT: Pt = [0, 0.4];
-
-/** A sweat drop, point up, in a unit box. */
-const DROP_SHAPE: Pt[] = [
-  ...quad([0, -0.9], [0.55, -0.1], [0.45, 0.2], 8),
-  ...Array.from({ length: 10 }, (_, i) => {
-    const a = (i + 1) / 10 * Math.PI;
-    return [Math.cos(a) * 0.45, 0.18 + Math.sin(a) * 0.45] as Pt;
-  }),
-  ...quad([-0.45, 0.2], [-0.55, -0.1], [0, -0.9], 8).slice(1),
-];
-
-/** Unit normal at each point of a path. */
-function normals(pts: Pt[]): Pt[] {
-  return pts.map((_, i) => {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
-    return [-dy / len, dx / len];
-  });
-}
-
-function polyline(g: CanvasRenderingContext2D, pts: Pt[], closed = false): void {
-  g.beginPath();
-  pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  if (closed) g.closePath();
-}
-
-/** Turn a stroke's centre line into what this pen draws: one or more lines, or one filled outline for a brush. */
-function penPaths(pen: Pen, mark: Mark, w: number, r: Rand): { lines: Pt[][]; brush: Pt[] | null } {
-  const pts = mark.pts;
-  const n = normals(pts);
-  const shift = (o: (i: number) => number) => pts.map(([x, y], i) => [x + n[i][0] * o(i), y + n[i][1] * o(i)] as Pt);
-  switch (pen.stroke) {
-    case 'brush': {
-      if (mark.closed) return { lines: [pts], brush: null };
-      // Thin where it starts, full in the middle, to a point at the end.
-      const last = pts.length - 1;
-      const half = (i: number) => w * (0.12 + 0.88 * Math.pow(Math.sin(Math.PI * Math.min(1, (i / last) * 1.15)), 0.8));
-      return { lines: [], brush: [...shift(half), ...shift(i => -half(i)).reverse()] };
-    }
-    case 'double':
-      return { lines: [shift(() => w * 0.75), shift(() => -w * 0.75)], brush: null };
-    case 'sketch': {
-      // Two quick passes that don't quite agree, like pencil.
-      const pass = () => { const dx = r() * w * 1.4, dy = r() * w * 1.4; return pts.map(([x, y]) => [x + dx + r() * w * 0.3, y + dy + r() * w * 0.3] as Pt); };
-      return { lines: [pass(), pass()], brush: null };
-    }
-    case 'zigzag':
-      return { lines: [shift(i => (i === 0 || i === pts.length - 1 ? 0 : (i % 2 ? 1 : -1) * w * 0.9))], brush: null };
-    default:
-      return { lines: [pts], brush: null };
-  }
-}
-
-/** Draw every mark with one pen: the paper outline under all of them first, then the fills, then the ink. */
-function drawWithPen(g: CanvasRenderingContext2D, pen: Pen, marks: Mark[], dots: Pt[], w: number, r: Rand): void {
-  const lineWidth = pen.stroke === 'double' ? w * 0.6 : pen.stroke === 'sketch' ? w * 0.8 : w;
-  const shapes = marks.map(m => ({ m, ...penPaths(pen, m, w, r) }));
-  const dotRadius = w * 0.95;
+/** Draw strokes in solid black: a marker at one width, or a brush pen that tapers each stroke to thin ends. */
+function ink(g: CanvasRenderingContext2D, strokes: Stroke[], w: number, brush: boolean): void {
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  const pass = (color: string, grow: number) => {
-    g.strokeStyle = color;
-    g.fillStyle = color;
-    for (const { m, lines, brush } of shapes) {
-      for (const line of lines) {
-        polyline(g, line, m.closed);
-        g.lineWidth = lineWidth + grow * 2;
-        g.stroke();
-      }
-      if (brush) {
-        polyline(g, brush, true);
-        if (grow) { g.lineWidth = grow * 2; g.stroke(); }
-        g.fill();
-      }
-    }
-    for (const [x, y] of dots) {
+  g.strokeStyle = INK;
+  g.fillStyle = INK;
+  for (const pts of strokes) {
+    if (pts.length < 2) continue;
+    if (!brush) {
       g.beginPath();
-      g.arc(x, y, dotRadius + grow, 0, Math.PI * 2);
-      g.fill();
+      pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.lineWidth = w;
+      g.stroke();
+      continue;
     }
-  };
-  if (pen.outline > 0) pass(PAPER, w * pen.outline);
-  for (const { m } of shapes) {
-    if (!m.fill) continue;
-    polyline(g, m.pts, true);
-    g.fillStyle = m.fill;
+    const last = pts.length - 1;
+    const half = (i: number) => w * (0.1 + 0.9 * Math.pow(Math.sin(Math.PI * i / last), 0.7)) * 0.75;
+    const side = (sign: number) => pts.map(([x, y], i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(last, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+      return [x - dy / len * half(i) * sign, y + dx / len * half(i) * sign] as Pt;
+    });
+    const outline = [...side(1), ...side(-1).reverse()];
+    g.beginPath();
+    outline.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
     g.fill();
   }
-  pass(INK, 0);
 }
 
 /**
- * One look, all with the look's pen: surprise lines in two fans for `!`, a question
- * mark and a sweat drop for `?`, and for `?!` the left fan with the two marks on the right.
+ * A shock burst round (px, py): spikes fanning up, up-right and right with the
+ * middle ones tallest, open toward the head. No straight lines: each flank bows
+ * the same way round, like a flicked brush, and each dip is rounded.
  */
-function inkLook(look: Exclude<EmanataLook, 'marker'>) {
-  const pen = PENS[look];
-  return (g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void => {
+function burst(v: Variant, px: number, py: number, scale: number, strength: number, r: Rand): Stroke[] {
+  const n = v.spikes;
+  const reach = scale * (0.85 + 0.3 * strength);
+  // Dips at 45% of a spike's length, as in jadereaper's broken stars, so each spike opens wide.
+  const dip = scale * 0.45;
+  const from = -160, to = 42, step = (to - from) / n;
+  const at = (deg: number, radius: number): Pt => [px + Math.cos(deg * Math.PI / 180) * radius, py + Math.sin(deg * Math.PI / 180) * radius];
+  const valleys = Array.from({ length: n + 1 }, (_, i) => at(from + i * step + r() * 5, dip));
+  const tips = Array.from({ length: n }, (_, i) => at(from + (i + 0.5) * step + r() * 5, reach * (0.8 + 0.3 * Math.sin(Math.PI * (i + 0.5) / n))));
+  const flank = (a: Pt, b: Pt): Pt[] => {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    return quad(a, [(a[0] + b[0]) / 2 - dy * 0.22, (a[1] + b[1]) / 2 + dx * 0.22], b, 8);
+  };
+  const strokes: Stroke[] = [];
+  let joined: Pt[] = [];
+  tips.forEach((tip, i) => {
+    // `spikes` stops each flank short of the dips, so neighbouring spikes don't touch.
+    const reachIn = v.cut === 'spikes' ? 0.3 : 0.2;
+    const start = mix(valleys[i], tip, reachIn), end = mix(valleys[i + 1], tip, reachIn);
+    const up = flank(start, tip), down = flank(tip, end);
+    if (v.cut === 'flanks') strokes.push(up, down);
+    else if (v.cut === 'spikes') strokes.push([...up, ...down.slice(1)]);
+    else {
+      if (i > 0) joined.push(...quad(joined[joined.length - 1], valleys[i], start, 6).slice(1));
+      joined.push(...up.slice(i > 0 ? 1 : 0), ...down.slice(1));
+    }
+  });
+  if (joined.length) strokes.push(joined);
+  return strokes;
+}
+
+/**
+ * A spiral that starts out at `far` and winds in to `near` beside the head, its
+ * loops turning away from the head and shrinking as they come in. Each new
+ * drawing moves the loops toward the head, so on twos it reads as spinning.
+ */
+function spiral(v: Variant, far: Pt, near: Pt, height: number, loops: number, drawing: number, grow: number): Stroke[] {
+  const len = Math.hypot(near[0] - far[0], near[1] - far[1]);
+  const d: Pt = [(near[0] - far[0]) / len, (near[1] - far[1]) / len];
+  const away: Pt = [d[1], -d[0]];
+  const total = loops * 2 * Math.PI;
+  const step = len / total;
+  // Loops sit where th + spin is a whole turn, so a falling spin moves them toward the head.
+  const spin = -drawing * 1.3;
+  // Anchored at the head end, so the pop-in grows outward from it.
+  const start: Pt = [near[0] - d[0] * len * grow, near[1] - d[1] * len * grow];
+  const strokes: Stroke[] = [[]];
+  let turn = Math.floor(spin / (2 * Math.PI));
+  for (let th = 0; th <= total + 1e-9; th += 0.12) {
+    const u = th / total;
+    const along = (th - 2.3 * Math.sin(th + spin)) * step * grow;
+    const out = -(1 - 2.3 * Math.cos(th + spin)) * height * grow * (1 - 0.45 * u);
+    // A broken spiral lifts the pen at the bottom of each loop.
+    const phase = (th + spin + Math.PI) / (2 * Math.PI);
+    if (v.brokenCoil && Math.floor(phase) !== turn) {
+      turn = Math.floor(phase);
+      strokes.push([]);
+      continue;
+    }
+    if (v.brokenCoil && Math.abs(phase - Math.round(phase)) < 0.06) continue;
+    strokes[strokes.length - 1].push([start[0] + d[0] * along + away[0] * out, start[1] + d[1] * along + away[1] * out]);
+  }
+  return strokes.filter(s => s.length > 1);
+}
+
+function look(id: EmanataLook) {
+  const v = VARIANTS[id];
+  return (g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number, drawing: number): void => {
     const c = size / 2;
-    const w = size * pen.width * (0.6 + 0.4 * grow);
-    const marks: Mark[] = [];
-    const dots: Pt[] = [];
+    const at = (x: number, y: number): Pt => [c + size * x, c + size * y];
+    const strokes: Stroke[] = [];
     if (kind !== 'question') {
-      // Two fans from the head's upper corners leave the top clear, since a tightly framed view crops it.
-      // With `?!` the marks take the right side, so only the left fan is drawn.
-      const both = kind === 'exclaim';
-      const perFan = Math.max(1, Math.round((1 + Math.round(strength * 3)) * pen.count));
-      const count = both ? 2 * perFan : perFan;
-      for (let i = 0; i < count; i++) {
-        const t = (i + 0.5) / count;
-        const degrees = both ? (t < 0.5 ? -170 + 110 * t : -120 + 110 * t) : -170 + 55 * t;
-        const a = degrees * Math.PI / 180 + r() * 0.04;
-        const from = size * (0.33 + r() * 0.01);
-        const to = from + size * (0.1 + strength * 0.03 + r() * 0.01) * pen.length * grow;
-        marks.push({ pts: lerp([c + Math.cos(a) * from, c + Math.sin(a) * from], [c + Math.cos(a) * to, c + Math.sin(a) * to], 6) });
+      const s = size * 0.12 * v.burst * grow;
+      if (v.twin) {
+        strokes.push(...burst(v, ...at(0.33, -0.17), s, strength, r), ...burst(v, ...at(0.21, -0.31), s * 0.85, strength, r));
+      } else {
+        strokes.push(...burst(v, ...at(0.29, -0.25), s, strength, r));
       }
     }
     if (kind !== 'exclaim') {
-      // Beside the cube's top-right corner: clear of its outline, and low enough that a tight frame doesn't crop it.
-      const pair = kind === 'interrobang';
-      const x = c + size * ((pair ? 0.25 : 0.28) + 0.04 * grow) + r() * size * 0.005;
-      const y = c - size * ((pair ? 0.26 : 0.23) + 0.06 * grow) + r() * size * 0.005;
-      const h = size * (0.15 + strength * 0.06) * grow * (pair ? 0.85 : 1);
-      // A pair stands nearly upright, so the two marks share a baseline.
-      const tilt = (pair ? 0.06 : 0.18) + r() * 0.03;
-      const glyphs: [Pt[], number][] = pair ? [[QUESTION, -0.24], [EXCLAIM, 0.34]] : [[QUESTION, 0]];
-      for (const [shape, dx] of glyphs) {
-        const gx = x + dx * h * Math.cos(tilt), gy = y + dx * h * Math.sin(tilt);
-        marks.push({ pts: place(shape, gx, gy, h, tilt) });
-        dots.push(place([MARK_DOT], gx, gy, h, tilt)[0]);
-      }
-      if (kind === 'question') {
-        const d = size * 0.085 * grow;
-        if (d > 1) marks.push({ pts: place(DROP_SHAPE, c - size * 0.3, c - size * (0.1 + 0.04 * grow), d, 0), closed: true });
+      const loops = v.loops + Math.round(strength * 1.5);
+      const h = size * 0.014 * v.coil;
+      if (v.twin) {
+        strokes.push(...spiral(v, at(-0.37, -0.37), at(-0.27, -0.3), h, loops, drawing, grow));
+        strokes.push(...spiral(v, at(-0.45, -0.25), at(-0.37, -0.2), h * 0.85, Math.max(1, loops - 1), drawing + 1, grow));
+      } else {
+        strokes.push(...spiral(v, at(-0.36, -0.38), at(-0.22, -0.28), h, loops, drawing, grow));
       }
     }
-    drawWithPen(g, pen, marks, dots, w, r);
+    const wobble = (pts: Pt[]) => pts.map(([x, y]) => [x + r() * size * 0.003, y + r() * size * 0.003] as Pt);
+    ink(g, strokes.map(wobble), size * v.width * (0.6 + 0.4 * grow), v.brush);
   };
 }
 
-/**
- * Shock and spiral, in one thick black marker and only curves: for `!` a burst of
- * flicked spikes hugging the head's upper-right corner, open toward the head; for
- * `?` a spinning coil that winds in toward its upper-left corner; for `?!` both.
- */
-function markerLook(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number, drawing: number): void {
-  const c = size / 2;
-  const w = size * 0.024 * (0.6 + 0.4 * grow);
-  const wobble = (pts: Pt[]) => pts.map(([x, y]) => [x + r() * size * 0.003, y + r() * size * 0.003] as Pt);
-  const mix = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  const marks: Mark[] = [];
-  if (kind !== 'question') {
-    // Dips close to the corner, spikes out from it: up, up-right and right, the middle one tallest.
-    const px = c + size * 0.29, py = c - size * 0.25;
-    const reach = size * 0.12 * (0.85 + 0.3 * strength) * grow;
-    // Dips at 45% of a spike's length, as in jadereaper's broken stars, so each spike opens wide.
-    const dip = size * 0.12 * 0.45 * grow;
-    const valleys = [-155, -80, -22, 38], tips = [-118, -50, 8], tall = [0.85, 1.1, 0.8];
-    const at = (deg: number, radius: number): Pt => [px + Math.cos(deg * Math.PI / 180) * radius, py + Math.sin(deg * Math.PI / 180) * radius];
-    const v = valleys.map(d => at(d + r() * 6, dip));
-    const t = tips.map((d, i) => at(d + r() * 6, reach * tall[i]));
-    // No straight lines: each flank bows the same way round, like a flicked brush, and each dip is rounded.
-    const flank = (from: Pt, to: Pt): Pt[] => {
-      const dx = to[0] - from[0], dy = to[1] - from[1];
-      return quad(from, [(from[0] + to[0]) / 2 - dy * 0.22, (from[1] + to[1]) / 2 + dx * 0.22], to, 8);
-    };
-    const pts: Pt[] = [];
-    t.forEach((tip, i) => {
-      const start = mix(v[i], tip, 0.2), end = mix(v[i + 1], tip, 0.2);
-      if (i > 0) pts.push(...quad(pts[pts.length - 1], v[i], start, 6).slice(1));
-      pts.push(...flank(start, tip).slice(i > 0 ? 1 : 0), ...flank(tip, end).slice(1));
-    });
-    marks.push({ pts: wobble(pts) });
-  }
-  if (kind !== 'exclaim') {
-    // A coil that starts out away from the head and winds in toward its corner, its loops
-    // turning away from the head and shrinking as they come in. Each new drawing moves the
-    // loops along the coil, so on twos it reads as spinning.
-    const loops = 2 + Math.round(strength * 1.5);
-    const far: Pt = [c - size * 0.36, c - size * 0.38], near: Pt = [c - size * 0.22, c - size * 0.28];
-    const len = Math.hypot(near[0] - far[0], near[1] - far[1]);
-    const d: Pt = [(near[0] - far[0]) / len, (near[1] - far[1]) / len];
-    const away: Pt = [d[1], -d[0]];
-    const total = loops * 2 * Math.PI;
-    const step = len / total;
-    // Loops sit where th + spin is a whole turn, so a falling spin moves them toward the head.
-    const spin = -drawing * 1.3;
-    const height = size * 0.014 * grow;
-    const pts: Pt[] = [];
-    for (let th = 0; th <= total + 1e-9; th += 0.12) {
-      const u = th / total;
-      const along = (th - 2.3 * Math.sin(th + spin)) * step * grow;
-      const out = -(1 - 2.3 * Math.cos(th + spin)) * height * (1 - 0.45 * u);
-      // Anchored at the head end, so the pop-in grows outward from it.
-      const start: Pt = [near[0] - d[0] * len * grow, near[1] - d[1] * len * grow];
-      pts.push([start[0] + d[0] * along + away[0] * out, start[1] + d[1] * along + away[1] * out]);
-    }
-    marks.push({ pts: wobble(pts) });
-  }
-  drawWithPen(g, { stroke: 'plain', width: 0.024, outline: 0, count: 1, length: 1 }, marks, [], w, r);
-}
-
-const LOOKS = {
-  marker: markerLook,
-  ...Object.fromEntries(EMANATA_LOOKS.filter(l => l.id !== 'marker').map(l => [l.id, inkLook(l.id as Exclude<EmanataLook, 'marker'>)])),
-} as Record<EmanataLook, (g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number, drawing: number) => void>;
+const LOOKS = Object.fromEntries(EMANATA_LOOKS.map(l => [l.id, look(l.id)])) as Record<EmanataLook, ReturnType<typeof look>>;
 
 /**
  * Draw one emanata picture into a square of `size` pixels, centred on the head.
  * The head fills about the middle half; the marks sit around its top. `grow`
  * (0 to 1) shrinks the marks toward the head, for the pop-in and pop-out.
  */
-export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'marker'): void {
+export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'spiral'): void {
   g.clearRect(0, 0, size, size);
   g.lineCap = 'round';
   g.lineJoin = 'round';
@@ -350,7 +252,7 @@ export class Emanata {
   private clock = 0;
   private drawing = 0;
   /** How the marks are drawn; a change shows from the next drawing. */
-  look: EmanataLook = 'marker';
+  look: EmanataLook = 'spiral';
 
   constructor(private readonly pixels = 512) {
     this.sprite.renderOrder = 10;
