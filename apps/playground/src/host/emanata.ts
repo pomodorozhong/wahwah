@@ -35,10 +35,12 @@ function jitter(seed: number): () => number {
 /** How the marks are drawn. Each look covers all three cue kinds. */
 export const EMANATA_LOOKS = [
   { id: 'lines', label: 'Ink lines' },
-  { id: 'manga', label: 'Manga' },
-  { id: 'sticker', label: 'Sticker' },
-  { id: 'jolt', label: 'Jolt and swirl' },
-  { id: 'tag', label: 'Symbol tag' },
+  { id: 'brush', label: 'Brush strokes' },
+  { id: 'flash', label: 'Thin flash' },
+  { id: 'ticks', label: 'Bold ticks' },
+  { id: 'double', label: 'Double lines' },
+  { id: 'sketch', label: 'Pencil sketch' },
+  { id: 'zigzag', label: 'Zigzag shock' },
 ] as const;
 export type EmanataLook = (typeof EMANATA_LOOKS)[number]['id'];
 
@@ -65,7 +67,7 @@ function glyph(g: CanvasRenderingContext2D, text: string, x: number, y: number, 
 }
 
 /** A sweat drop, point up, `d` across. */
-function drop(g: CanvasRenderingContext2D, x: number, y: number, d: number, tilt = 0): void {
+function drop(g: CanvasRenderingContext2D, x: number, y: number, d: number, tilt = 0, fill = DROP): void {
   if (d <= 0) return;
   g.save();
   g.translate(x, y);
@@ -75,7 +77,7 @@ function drop(g: CanvasRenderingContext2D, x: number, y: number, d: number, tilt
   g.quadraticCurveTo(d * 1.1, -d * 0.2, d * 0.9, d * 0.4);
   g.arc(0, d * 0.35, d * 0.9, 0, Math.PI);
   g.quadraticCurveTo(-d * 1.1, -d * 0.2, 0, -d * 1.8);
-  g.fillStyle = DROP;
+  g.fillStyle = fill;
   g.fill();
   g.lineWidth = Math.max(1, d * 0.25);
   g.strokeStyle = INK;
@@ -83,177 +85,165 @@ function drop(g: CanvasRenderingContext2D, x: number, y: number, d: number, tilt
   g.restore();
 }
 
-/** Ink lines: surprise lines in two fans for `!`, a question mark and a sweat drop for `?`. */
-function lines(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
-  const c = size / 2;
-  if (kind !== 'question') {
-    // Two fans from the head's upper corners leave the top clear, since a tightly framed view crops it.
-    const count = 2 + Math.round(strength * 3) * 2;
-    g.lineWidth = size * 0.018 * (0.6 + 0.4 * grow);
-    g.strokeStyle = INK;
-    for (let i = 0; i < count; i++) {
-      const t = (i + 0.5) / count;
-      const degrees = t < 0.5 ? -170 + 110 * t : -120 + 110 * t;
-      const a = degrees * Math.PI / 180 + r() * 0.04;
-      const from = size * (0.33 + r() * 0.01);
-      const to = from + size * (0.1 + strength * 0.03 + r() * 0.01) * grow;
-      g.beginPath();
-      g.moveTo(c + Math.cos(a) * from, c + Math.sin(a) * from);
-      g.lineTo(c + Math.cos(a) * to, c + Math.sin(a) * to);
-      g.stroke();
-    }
-  }
-  if (kind !== 'exclaim') {
-    const reach = 0.22 + 0.08 * grow;
-    glyph(g, kind === 'interrobang' ? '?!' : '?', c + size * reach + r() * size * 0.005, c - size * reach + r() * size * 0.005,
-      size * (0.15 + strength * 0.06) * grow, 0.18 + r() * 0.04);
-    if (kind === 'question') drop(g, c - size * 0.3 + r() * size * 0.004, c - size * (0.1 + 0.04 * grow), size * 0.04 * grow);
-  }
+/** How one ink look draws its marks. Every look is ink lines around the head; they differ in the stroke and the marks. */
+interface InkStyle {
+  /** How each surprise line is drawn. */
+  stroke: 'plain' | 'brush' | 'double' | 'sketch' | 'zigzag';
+  /** Scales the number of lines, their length and their width. */
+  count: number;
+  length: number;
+  width: number;
+  /** `font` sets ? and ! in type; `drawn` draws them as ink strokes, like the lines. */
+  marks: 'font' | 'drawn';
+  /** A blue sweat drop, or one in ink only. */
+  drop: 'blue' | 'ink';
 }
 
-/** Manga: a big slanted mark with tapered speed wedges for `!`, a rising cascade of question marks for `?`. */
-function manga(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
-  const c = size / 2;
-  if (kind !== 'question') {
-    // Tapered wedges burst from the head's upper-left corner.
-    const count = 3 + Math.round(strength * 2);
-    g.fillStyle = INK;
-    for (let i = 0; i < count; i++) {
-      const a = (-165 + 75 * (i + 0.5) / count) * Math.PI / 180 + r() * 0.05;
-      const from = size * 0.31;
-      const to = from + size * (0.08 + 0.05 * strength) * grow;
-      const half = size * 0.016 * grow;
-      const nx = -Math.sin(a), ny = Math.cos(a);
-      g.beginPath();
-      g.moveTo(c + Math.cos(a) * from, c + Math.sin(a) * from);
-      g.lineTo(c + Math.cos(a) * to + nx * half, c + Math.sin(a) * to + ny * half);
-      g.lineTo(c + Math.cos(a) * to - nx * half, c + Math.sin(a) * to - ny * half);
-      g.closePath();
-      g.fill();
-    }
-  }
-  if (kind === 'question') {
-    // Three marks rise and grow, like a thought working itself out.
-    [[0.2, -0.2, 0.08], [0.28, -0.27, 0.12], [0.37, -0.22, 0.17]].forEach(([x, y, px], i) => {
-      if (grow < 0.4 + i * 0.25 && i > 0) return;
-      glyph(g, '?', c + size * x + r() * size * 0.004, c + size * y, size * px * (0.7 + 0.3 * grow) * (0.85 + 0.25 * strength), -0.2 + i * 0.2 + r() * 0.05);
-    });
-  } else {
-    glyph(g, kind === 'interrobang' ? '!?' : '!', c + size * 0.3, c - size * 0.26, size * (0.2 + 0.06 * strength) * grow, 0.22 + r() * 0.04);
-  }
-}
+const INK_STYLES: Record<EmanataLook, InkStyle> = {
+  lines: { stroke: 'plain', count: 1, length: 1, width: 1, marks: 'font', drop: 'blue' },
+  brush: { stroke: 'brush', count: 1, length: 1.15, width: 1.7, marks: 'drawn', drop: 'ink' },
+  flash: { stroke: 'plain', count: 1.7, length: 1.5, width: 0.5, marks: 'drawn', drop: 'blue' },
+  ticks: { stroke: 'plain', count: 0.6, length: 0.55, width: 2, marks: 'font', drop: 'blue' },
+  double: { stroke: 'double', count: 0.8, length: 1, width: 0.8, marks: 'font', drop: 'blue' },
+  sketch: { stroke: 'sketch', count: 1, length: 1.1, width: 0.7, marks: 'drawn', drop: 'ink' },
+  zigzag: { stroke: 'zigzag', count: 0.8, length: 1.2, width: 0.8, marks: 'drawn', drop: 'blue' },
+};
 
-/** Sticker: a flat yellow starburst for `!`, a thought cloud for `?`. */
-function sticker(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
-  const c = size / 2;
-  const x = c + size * 0.29, y = c - size * 0.27;
-  const R = size * (0.1 + 0.025 * strength) * grow;
-  if (R <= 1) return;
-  g.lineJoin = 'round';
-  g.lineWidth = size * 0.01;
+/** One surprise line from (x0, y0) out to (x1, y1), `w` pixels wide. */
+function strokeLine(g: CanvasRenderingContext2D, style: InkStyle['stroke'], x0: number, y0: number, x1: number, y1: number, w: number, r: Rand): void {
+  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
   g.strokeStyle = INK;
-  if (kind === 'question') {
-    // Trail of bubbles from the head to the cloud.
-    for (const [bx, by, br] of [[0.17, -0.15, 0.015], [0.21, -0.19, 0.022]]) {
-      g.beginPath();
-      g.arc(c + size * bx, c + size * by, size * br * grow, 0, Math.PI * 2);
-      g.fillStyle = PAPER;
-      g.fill();
-      g.stroke();
-    }
-    const puffs = 7;
-    const ring = (fill: boolean) => {
-      g.beginPath();
-      for (let i = 0; i < puffs; i++) {
-        const a = (i / puffs) * Math.PI * 2;
-        g.moveTo(x + Math.cos(a) * R * 0.75 + R * 0.42, y + Math.sin(a) * R * 0.6);
-        g.arc(x + Math.cos(a) * R * 0.75, y + Math.sin(a) * R * 0.6, R * 0.42, 0, Math.PI * 2);
-      }
-      if (fill) { g.fillStyle = PAPER; g.fill(); } else { g.lineWidth = size * 0.02; g.stroke(); }
-    };
-    ring(false);
-    ring(true);
-    glyph(g, '?', x, y, R * 1.1, r() * 0.06);
-  } else {
-    const points = 12;
+  g.fillStyle = INK;
+  g.lineWidth = w;
+  if (style === 'brush') {
+    // Thin where it leaves the head, full in the middle, to a point at the tip.
     g.beginPath();
-    for (let i = 0; i < points * 2; i++) {
-      const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
-      const radius = i % 2 ? R * 0.68 : R * (1 + r() * 0.12);
-      g.lineTo(x + Math.cos(a) * radius, y + Math.sin(a) * radius);
-    }
+    g.moveTo(x0 + nx * w * 0.15, y0 + ny * w * 0.15);
+    g.quadraticCurveTo(x0 + dx * 0.45 + nx * w * 0.9, y0 + dy * 0.45 + ny * w * 0.9, x1, y1);
+    g.quadraticCurveTo(x0 + dx * 0.45 - nx * w * 0.9, y0 + dy * 0.45 - ny * w * 0.9, x0 - nx * w * 0.15, y0 - ny * w * 0.15);
     g.closePath();
-    g.fillStyle = '#ffd84a';
     g.fill();
+  } else if (style === 'double') {
+    for (const side of [-1, 1]) {
+      const o = side * w * 1.1;
+      const shorten = side > 0 ? 0.82 : 1;
+      g.beginPath();
+      g.moveTo(x0 + nx * o, y0 + ny * o);
+      g.lineTo(x0 + dx * shorten + nx * o, y0 + dy * shorten + ny * o);
+      g.stroke();
+    }
+  } else if (style === 'sketch') {
+    // Two quick passes that don't quite agree, like pencil.
+    g.globalAlpha = 0.85;
+    for (let pass = 0; pass < 2; pass++) {
+      const j = () => r() * w * 1.6;
+      g.beginPath();
+      g.moveTo(x0 + j(), y0 + j());
+      g.lineTo(x1 + dx * 0.06 * pass + j(), y1 + dy * 0.06 * pass + j());
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  } else if (style === 'zigzag') {
+    const steps = 4;
+    g.beginPath();
+    g.moveTo(x0, y0);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps, side = i === steps ? 0 : (i % 2 ? 1 : -1) * w * 1.6;
+      g.lineTo(x0 + dx * t + nx * side, y0 + dy * t + ny * side);
+    }
     g.stroke();
-    glyph(g, kind === 'interrobang' ? '?!' : '!', x, y + R * 0.05, R * (kind === 'interrobang' ? 0.95 : 1.25), 0.12 + r() * 0.05);
+  } else {
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.lineTo(x1, y1);
+    g.stroke();
   }
 }
 
-/** Jolt and swirl: shake arcs and flying sweat beads for `!`, a dizzy spiral for `?`. */
-function jolt(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
-  const c = size / 2;
+/** A question mark or exclamation mark drawn as ink strokes, `h` pixels tall, with a paper edge. */
+function drawnMark(g: CanvasRenderingContext2D, mark: '?' | '!', x: number, y: number, h: number, rotate: number, brush: boolean): void {
+  if (h < 2) return;
+  const path = () => {
+    g.beginPath();
+    if (mark === '?') {
+      g.moveTo(-0.28 * h, -0.22 * h);
+      g.bezierCurveTo(-0.3 * h, -0.56 * h, 0.32 * h, -0.58 * h, 0.3 * h, -0.24 * h);
+      g.quadraticCurveTo(0.27 * h, -0.02 * h, 0.02 * h, 0.06 * h);
+      g.lineTo(0, 0.22 * h);
+    } else {
+      g.moveTo(0.02 * h, -0.5 * h);
+      g.lineTo(0, 0.2 * h);
+    }
+  };
+  const dot = (fill: string, grow: number) => {
+    g.beginPath();
+    g.arc(0, 0.42 * h, h * 0.075 * grow, 0, Math.PI * 2);
+    g.fillStyle = fill;
+    g.fill();
+  };
+  const width = h * (brush ? 0.15 : 0.11) * (mark === '!' ? 1.35 : 1);
+  g.save();
+  g.translate(x, y);
+  g.rotate(rotate);
   g.lineCap = 'round';
+  g.lineJoin = 'round';
+  path();
+  g.strokeStyle = PAPER;
+  g.lineWidth = width + h * 0.08;
+  g.stroke();
+  dot(PAPER, 1.7);
+  path();
   g.strokeStyle = INK;
-  if (kind !== 'question') {
-    g.lineWidth = size * 0.014;
-    const rings = 1 + Math.round(strength * 2);
-    for (const side of [0, Math.PI]) {
-      for (let k = 0; k < rings; k++) {
-        const radius = size * (0.33 + k * 0.045 * grow) + r() * size * 0.004;
-        const spread = (0.28 + 0.06 * k) * grow;
-        g.beginPath();
-        g.arc(c, c + size * 0.02, radius, side - spread, side + spread);
-        g.stroke();
+  g.lineWidth = width;
+  g.stroke();
+  dot(INK, 1);
+  g.restore();
+}
+
+/** Ink lines and their variants: surprise lines in two fans for `!`, a question mark and a sweat drop for `?`. */
+function ink(look: EmanataLook) {
+  const style = INK_STYLES[look];
+  return (g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void => {
+    const c = size / 2;
+    if (kind !== 'question') {
+      // Two fans from the head's upper corners leave the top clear, since a tightly framed view crops it.
+      const count = Math.max(2, 2 * Math.round((1 + Math.round(strength * 3)) * style.count));
+      const w = size * 0.018 * style.width * (0.6 + 0.4 * grow);
+      for (let i = 0; i < count; i++) {
+        const t = (i + 0.5) / count;
+        const degrees = t < 0.5 ? -170 + 110 * t : -120 + 110 * t;
+        const a = degrees * Math.PI / 180 + r() * 0.04;
+        const from = size * (0.33 + r() * 0.01);
+        const to = from + size * (0.1 + strength * 0.03 + r() * 0.01) * style.length * grow;
+        strokeLine(g, style.stroke, c + Math.cos(a) * from, c + Math.sin(a) * from, c + Math.cos(a) * to, c + Math.sin(a) * to, w, r);
       }
     }
-    for (let i = 0; i < 2 + Math.round(strength); i++) {
-      const a = (-150 + i * 22) * Math.PI / 180;
-      const d = size * (0.33 + 0.06 * grow + i * 0.02);
-      drop(g, c + Math.cos(a) * d, c + Math.sin(a) * d, size * 0.022 * grow, a + Math.PI / 2);
+    if (kind !== 'exclaim') {
+      const reach = 0.22 + 0.08 * grow;
+      const x = c + size * reach + r() * size * 0.005, y = c - size * reach + r() * size * 0.005;
+      const h = size * (0.15 + strength * 0.06) * grow;
+      const tilt = 0.18 + r() * 0.04;
+      if (style.marks === 'font') {
+        glyph(g, kind === 'interrobang' ? '?!' : '?', x, y, h, tilt);
+      } else {
+        const brush = style.stroke === 'brush';
+        if (kind === 'interrobang') {
+          drawnMark(g, '?', x - h * 0.22, y, h, tilt, brush);
+          drawnMark(g, '!', x + h * 0.25, y + h * 0.04, h, tilt, brush);
+        } else {
+          drawnMark(g, '?', x, y, h, tilt, brush);
+        }
+      }
+      if (kind === 'question') {
+        const dx = c - size * 0.3 + r() * size * 0.004, dy = c - size * (0.1 + 0.04 * grow), d = size * 0.04 * grow;
+        drop(g, dx, dy, d, 0, style.drop === 'blue' ? DROP : PAPER);
+      }
     }
-  }
-  if (kind !== 'exclaim') {
-    const x = c + size * 0.27, y = c - size * 0.28;
-    const turns = 2.6;
-    g.lineWidth = size * 0.013;
-    g.beginPath();
-    const spin = r() * 0.6;
-    for (let t = 0; t <= 1.0001; t += 0.02) {
-      const a = t * turns * Math.PI * 2 + spin;
-      const radius = size * 0.075 * grow * t;
-      g.lineTo(x + Math.cos(a) * radius, y + Math.sin(a) * radius * 0.7);
-    }
-    g.stroke();
-    if (kind === 'interrobang') glyph(g, '?', x + size * 0.09 * grow, y - size * 0.06, size * 0.09 * grow, 0.2);
-  }
+  };
 }
 
-/** Symbol tag: one clean mark in a small rounded tag that points at the head, like a game's status icon. */
-function tag(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
-  const c = size / 2;
-  const w = size * (kind === 'interrobang' ? 0.15 : 0.11) * grow, h = size * 0.11 * grow;
-  if (w <= 1) return;
-  const x = c + size * 0.2, y = c - size * 0.34 + (1 - grow) * size * 0.05;
-  const fill = kind === 'exclaim' ? '#e8553d' : kind === 'question' ? '#3d7be8' : '#8b4fd1';
-  g.beginPath();
-  g.roundRect(x - w / 2, y - h / 2, w, h, h * 0.3);
-  g.moveTo(x - h * 0.15, y + h / 2);
-  g.lineTo(x - h * 0.3, y + h * 0.78);
-  g.lineTo(x + h * 0.12, y + h / 2);
-  g.fillStyle = fill;
-  g.fill();
-  g.lineWidth = size * 0.008;
-  g.strokeStyle = INK;
-  g.stroke();
-  g.font = `900 ${Math.round(h * 0.8)}px system-ui, sans-serif`;
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillStyle = '#fff';
-  g.fillText(kind === 'exclaim' ? '!'.repeat(Math.max(1, Math.round(strength * 3))) : kind === 'question' ? '?' : '?!', x, y + h * 0.04 + r() * 0.5);
-}
-
-const LOOKS: Record<EmanataLook, typeof lines> = { lines, manga, sticker, jolt, tag };
+const LOOKS = Object.fromEntries(EMANATA_LOOKS.map(l => [l.id, ink(l.id)])) as Record<EmanataLook, ReturnType<typeof ink>>;
 
 /**
  * Draw one emanata picture into a square of `size` pixels, centred on the head.
