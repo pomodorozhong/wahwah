@@ -50,7 +50,9 @@ If timing improves but the shapes still look jumpy, compare **Your voice profile
 
 ## Watch the puppet
 
-The playground starts with **Tofu cube**, the white, clipped-corner puppet. It follows the same mouth controls in text, phoneme, and microphone modes. The controls sit on the stage: **Tofu** or **Debug**, the **Puppet** menu with **Puppet output** and **Idle motion**, and **Reset view**.
+The playground starts with **Tofu cube**, the white, clipped-corner puppet. It follows the same mouth controls in text, phoneme, and microphone modes. The controls sit on the stage: **Tofu** or **Debug**, the **Puppet** menu with **Puppet output**, **Idle motion** and **Emanata**, and **Reset view**.
+
+A line with `!` or `?` makes Tofu react with emanata, comic marks around the head: surprise lines for `!`, a question mark and a sweat drop for `?`, and both for `?!`. Try the **A greeting** example. **Emanata** in the **Puppet** menu chooses whether they cover the **Last word** before the mark or the **Whole sentence**, or turns them **Off**. Each reaction holds through the pause after the mark. The playback monitor shows the same spans as bands along its bottom, labelled `!`, `?` or `?!`. The marks are a simple example of how a host can draw the cues, not final art.
 
 To drive other characters, use [`wahwah-avatar`](https://github.com/pomodorozhong/wahwah-avatar), which plays the same performance on your own VRM models.
 
