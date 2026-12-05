@@ -162,7 +162,7 @@ export function renderShell(root: HTMLElement): void {
                 <div class="puppet-options">
                   <label><input id="idle" type="checkbox" checked /> Idle motion</label>
                   <label title="Comic marks from the line's ! and ?">Emanata <select id="emanata"><option value="word">Last word</option><option value="sentence">Whole sentence</option><option value="off">Off</option></select></label>
-                  <label title="How the comic marks are drawn">Look <select id="emanataLook">${EMANATA_LOOKS.map(l => `<option value="${l.id}">${l.label}</option>`).join('')}</select></label>
+                  <label title="How thick the comic marks are drawn">Thickness <select id="emanataLook">${EMANATA_LOOKS.map(l => `<option value="${l.id}"${l.id === 'regular' ? ' selected' : ''}>${l.label}</option>`).join('')}</select></label>
                 </div>
               </details>
               <div id="cameraTools" hidden>
