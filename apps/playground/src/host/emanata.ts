@@ -33,7 +33,7 @@ function jitter(seed: number): () => number {
 
 /** How the marks are drawn. Each look covers all three cue kinds. */
 export const EMANATA_LOOKS = [
-  { id: 'marker', label: 'Shock and squiggle' },
+  { id: 'marker', label: 'Shock and spiral' },
   { id: 'lines', label: 'Ink lines' },
   { id: 'brush', label: 'Brush strokes' },
   { id: 'flash', label: 'Thin flash' },
@@ -252,43 +252,61 @@ function inkLook(look: Exclude<EmanataLook, 'marker'>) {
 }
 
 /**
- * Shock and squiggle, in one thick black marker: for `!` a jagged burst hugging
- * the head's upper-right corner, open toward the head; for `?` a scribbled run
- * of loops above its upper-left corner; for `?!` both.
+ * Shock and spiral, in one thick black marker and only curves: for `!` a burst of
+ * flicked spikes hugging the head's upper-right corner, open toward the head; for
+ * `?` a spinning coil that winds in toward its upper-left corner; for `?!` both.
  */
-function markerLook(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
+function markerLook(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number, drawing: number): void {
   const c = size / 2;
   const w = size * 0.024 * (0.6 + 0.4 * grow);
   const wobble = (pts: Pt[]) => pts.map(([x, y]) => [x + r() * size * 0.003, y + r() * size * 0.003] as Pt);
+  const mix = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const marks: Mark[] = [];
   if (kind !== 'question') {
-    // Valleys close to the corner, spikes out from it: up, up-right and right, the middle one tallest.
+    // Dips close to the corner, spikes out from it: up, up-right and right, the middle one tallest.
     const px = c + size * 0.29, py = c - size * 0.25;
     const reach = size * 0.12 * (0.85 + 0.3 * strength) * grow;
     // Dips at 45% of a spike's length, as in jadereaper's broken stars, so each spike opens wide.
     const dip = size * 0.12 * 0.45 * grow;
     const valleys = [-155, -80, -22, 38], tips = [-118, -50, 8], tall = [0.85, 1.1, 0.8];
     const at = (deg: number, radius: number): Pt => [px + Math.cos(deg * Math.PI / 180) * radius, py + Math.sin(deg * Math.PI / 180) * radius];
+    const v = valleys.map(d => at(d + r() * 6, dip));
+    const t = tips.map((d, i) => at(d + r() * 6, reach * tall[i]));
+    // No straight lines: each flank bows the same way round, like a flicked brush, and each dip is rounded.
+    const flank = (from: Pt, to: Pt): Pt[] => {
+      const dx = to[0] - from[0], dy = to[1] - from[1];
+      return quad(from, [(from[0] + to[0]) / 2 - dy * 0.22, (from[1] + to[1]) / 2 + dx * 0.22], to, 8);
+    };
     const pts: Pt[] = [];
-    valleys.forEach((v, i) => {
-      pts.push(at(v + r() * 6, dip));
-      if (i < tips.length) pts.push(at(tips[i] + r() * 6, reach * tall[i]));
+    t.forEach((tip, i) => {
+      const start = mix(v[i], tip, 0.2), end = mix(v[i + 1], tip, 0.2);
+      if (i > 0) pts.push(...quad(pts[pts.length - 1], v[i], start, 6).slice(1));
+      pts.push(...flank(start, tip).slice(i > 0 ? 1 : 0), ...flank(tip, end).slice(1));
     });
     marks.push({ pts: wobble(pts) });
   }
   if (kind !== 'exclaim') {
-    // A prolate cycloid: a pen running right that loops back on itself, tall and leaning forward.
+    // A coil that starts out away from the head and winds in toward its corner, its loops
+    // turning away from the head and shrinking as they come in. Each new drawing moves the
+    // loops along the coil, so on twos it reads as spinning.
     const loops = 2 + Math.round(strength * 1.5);
-    const qx = c - size * 0.29, qy = c - size * 0.33;
-    const sx = size * 0.0064 * grow, sy = size * 0.014 * grow, lean = -0.4;
-    const start = -0.6 * Math.PI, end = loops * 2 * Math.PI + 0.4;
-    const mid = (start + end) / 2;
+    const far: Pt = [c - size * 0.36, c - size * 0.38], near: Pt = [c - size * 0.22, c - size * 0.28];
+    const len = Math.hypot(near[0] - far[0], near[1] - far[1]);
+    const d: Pt = [(near[0] - far[0]) / len, (near[1] - far[1]) / len];
+    const away: Pt = [d[1], -d[0]];
+    const total = loops * 2 * Math.PI;
+    const step = len / total;
+    // Loops sit where th + spin is a whole turn, so a falling spin moves them toward the head.
+    const spin = -drawing * 1.3;
+    const height = size * 0.014 * grow;
     const pts: Pt[] = [];
-    for (let t = start; t <= end; t += 0.15) {
-      // The loops turn at the top, like a hand writing a run of cursive l's.
-      const x = (t - mid) - 2.3 * Math.sin(t), y = 1 - 2.3 * Math.cos(t);
-      const lx = x * sx, ly = y * sy;
-      pts.push([qx + lx * Math.cos(lean) - ly * Math.sin(lean), qy + lx * Math.sin(lean) + ly * Math.cos(lean)]);
+    for (let th = 0; th <= total + 1e-9; th += 0.12) {
+      const u = th / total;
+      const along = (th - 2.3 * Math.sin(th + spin)) * step * grow;
+      const out = -(1 - 2.3 * Math.cos(th + spin)) * height * (1 - 0.45 * u);
+      // Anchored at the head end, so the pop-in grows outward from it.
+      const start: Pt = [near[0] - d[0] * len * grow, near[1] - d[1] * len * grow];
+      pts.push([start[0] + d[0] * along + away[0] * out, start[1] + d[1] * along + away[1] * out]);
     }
     marks.push({ pts: wobble(pts) });
   }
@@ -298,7 +316,7 @@ function markerLook(g: CanvasRenderingContext2D, size: number, kind: CueKind, st
 const LOOKS = {
   marker: markerLook,
   ...Object.fromEntries(EMANATA_LOOKS.filter(l => l.id !== 'marker').map(l => [l.id, inkLook(l.id as Exclude<EmanataLook, 'marker'>)])),
-} as Record<EmanataLook, typeof markerLook>;
+} as Record<EmanataLook, (g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number, drawing: number) => void>;
 
 /**
  * Draw one emanata picture into a square of `size` pixels, centred on the head.
@@ -309,7 +327,7 @@ export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: Cue
   g.clearRect(0, 0, size, size);
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  LOOKS[look](g, size, kind, strength, jitter(drawing + 1), grow);
+  LOOKS[look](g, size, kind, strength, jitter(drawing + 1), grow, drawing);
 }
 
 const cueKey = (cue: Cue) => `${cue.kind}|${cue.strength}|${cue.srcEnd}`;
