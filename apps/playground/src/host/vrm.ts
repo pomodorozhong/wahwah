@@ -37,6 +37,10 @@ export class VrmFace implements FaceHost {
   private readonly extent = new THREE.Vector3();
   private poseClock = 0;
   private readonly emanata = new Emanata();
+  /** The emanata picture's width: twice the resting cube, so the head fills about its middle half. */
+  private emanataSize = 1;
+  private readonly headBox = new THREE.Box3();
+  private readonly headCenter = new THREE.Vector3();
 
   constructor() {
     this.scene.background = new THREE.Color(0xf4dab2);
@@ -94,9 +98,8 @@ export class VrmFace implements FaceHost {
         bounds.getCenter(this.focus);
       }
       this.frame(this.focus);
-      // Emanata sit around the resting cube, so the head fills about the middle half.
       const rest = new THREE.Box3().setFromObject(vrm.scene, true);
-      this.emanata.place(rest.getCenter(new THREE.Vector3()), 2 * Math.max(rest.max.x - rest.min.x, rest.max.y - rest.min.y));
+      this.emanataSize = 2 * Math.max(rest.max.x - rest.min.x, rest.max.y - rest.min.y);
       this.status = '';
     } catch (e) {
       if (id === this.loadId) this.status = `Could not load ${label}: ${(e as Error).message}`;
@@ -169,7 +172,13 @@ export class VrmFace implements FaceHost {
     this.vrm.expressionManager?.setValue('blink', blink);
     neck?.rotation.set(0, 0, 0);
     this.vrm.update(dtSeconds);
-    this.emanata.update(dtSeconds);
+    // The cube leans and squashes through morph shapes, not bones, so follow the
+    // centre of its deformed shape, measured only when a new drawing is made.
+    const vrm = this.vrm;
+    this.emanata.update(dtSeconds, () => ({
+      center: this.headBox.setFromObject(vrm.scene, true).getCenter(this.headCenter),
+      size: this.emanataSize,
+    }));
   }
 
   resize(w: number, h: number): void {
