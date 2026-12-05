@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { INSTRUMENTS, renderInstrument, DEFAULT_VOICE, VOICE_MAPPING_V1, deriveVoice, loadVoices, renderMumble, sampleFaceTrack, NEUTRAL } from '../src/index';
+import { INSTRUMENTS, renderInstrument, DEFAULT_VOICE, cuesAt, renderPhonemes, VOICE_MAPPING_V1, deriveVoice, loadVoices, renderMumble, sampleFaceTrack, NEUTRAL } from '../src/index';
 
 const SAMPLE_RATE = 24000;
 
@@ -111,5 +111,41 @@ describe('maximum duration', () => {
     expect(u.fit).not.toBeNull();
     expect(() => renderMumble('Hi', { seed: 1 }, DEFAULT_VOICE, SAMPLE_RATE, voice, true, 0.01)).toThrow(/between 0.1 and 600/);
     expect(() => renderMumble('Hi', { seed: 1 }, DEFAULT_VOICE, SAMPLE_RATE, voice, true, Number.NaN)).toThrow();
+  });
+});
+
+describe('cues', () => {
+  const voice = { engine: 'formant', brassColor: 0.75 };
+  const text = 'Did you see that? Wow, it’s really here!';
+
+  it('come from ! and ? with UTF-16 text ranges, on the audio clock', () => {
+    const u = renderMumble(text, { seed: 3 }, DEFAULT_VOICE, SAMPLE_RATE, voice);
+    expect(u.cues.map(c => c.kind)).toEqual(['question', 'exclaim']);
+    expect(u.cues.map(c => text.slice(c.wordSrcStart, c.srcEnd))).toEqual(['that?', 'here!']);
+    expect(text.slice(u.cues[1].srcStart, u.cues[1].srcEnd)).toBe('Wow, it’s really here!');
+    const audioSeconds = u.audio.length / SAMPLE_RATE;
+    for (const c of u.cues) {
+      expect(c.sentenceStartSeconds).toBeLessThanOrEqual(c.wordStartSeconds);
+      expect(c.endSeconds).toBeLessThanOrEqual(audioSeconds + 1e-6);
+      expect(cuesAt(u.cues, c.wordStartSeconds)).toContain(c);
+    }
+  });
+
+  it('are there without the face track, and absent for a phoneme script', () => {
+    expect(renderMumble('Really?!', { seed: 1 }, DEFAULT_VOICE, SAMPLE_RATE, voice, false).cues.map(c => c.kind)).toEqual(['interrobang']);
+    expect(renderPhonemes('HH EH L OW !', DEFAULT_VOICE, SAMPLE_RATE, voice).cues).toEqual([]);
+  });
+
+  it('come from Talking Instruments notes', () => {
+    const u = renderInstrument('Hello? Hooray!', { ...INSTRUMENTS[0], instrument: INSTRUMENTS[0].id, seed: 1, moodId: 'neutral' }, SAMPLE_RATE);
+    expect(u.cues.map(c => c.kind)).toEqual(['question', 'exclaim']);
+  });
+
+  it('move with a speed-up to the cap', () => {
+    const natural = renderMumble(text, { seed: 3 }, DEFAULT_VOICE, SAMPLE_RATE, voice);
+    const cap = natural.timeline.durationSeconds * 0.8;
+    const fitted = renderMumble(text, { seed: 3 }, DEFAULT_VOICE, SAMPLE_RATE, voice, true, cap);
+    const ratio = fitted.timeline.durationSeconds / natural.timeline.durationSeconds;
+    expect(fitted.cues[1].wordStartSeconds).toBeCloseTo(natural.cues[1].wordStartSeconds * ratio, 1);
   });
 });

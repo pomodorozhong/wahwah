@@ -1,6 +1,7 @@
 //! One score supplies the audio, timeline, and optional mouth movement.
 use crate::{
     Score, Segment, TromboneOptions,
+    cues::Cue,
     fit::{Fit, FitOptions, apply_volume, fit_score, settle_audio, trim_to_cap},
     mouth::{FaceTrack, TrackOptions, generate_face_track},
     render_formant, render_trombone,
@@ -28,6 +29,9 @@ pub struct Performance {
     pub track: Option<FaceTrack>,
     /// Set when a maximum duration shortened the line.
     pub fit: Option<Fit>,
+    /// Timed reaction cues from the text's `!` and `?`. Filled by the caller that
+    /// knows the text (see `cues::text_cues`); empty for a phoneme script.
+    pub cues: Vec<Cue>,
 }
 
 /// The puppet can be disabled without running the track generator.
@@ -50,6 +54,7 @@ pub fn render_performance(
         track: track
             .map(|options| generate_face_track(&score.segments, score.duration_seconds(), options)),
         fit: None,
+        cues: Vec::new(),
     }
 }
 

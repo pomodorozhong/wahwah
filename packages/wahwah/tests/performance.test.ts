@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEUTRAL, lerpControls, normalizeControls, sampleFaceTrack, segmentAt, type FaceControlTrack, type Timeline } from '../src/performance/index';
+import { NEUTRAL, cuesAt, lerpControls, normalizeControls, sampleFaceTrack, segmentAt, type Cue, type FaceControlTrack, type Timeline } from '../src/performance/index';
 
 const track: FaceControlTrack = {
   sampleRateHz: 10,
@@ -55,5 +55,27 @@ describe('segmentAt', () => {
 
   it('returns null outside every segment', () => {
     expect(segmentAt(timeline, 0.25)).toBeNull();
+  });
+});
+
+describe('cuesAt', () => {
+  const cue = (kind: Cue['kind'], sentence: number, word: number, end: number): Cue =>
+    ({ kind, strength: 1 / 3, sentenceStartSeconds: sentence, wordStartSeconds: word, endSeconds: end, srcStart: 0, wordSrcStart: 0, srcEnd: 0 });
+  const cues = [cue('question', 0, 0.6, 1), cue('exclaim', 1, 1.4, 2)];
+
+  it('covers the last word by default and the whole sentence on request', () => {
+    expect(cuesAt(cues, 0.3)).toEqual([]);
+    expect(cuesAt(cues, 0.3, 'sentence').map(c => c.kind)).toEqual(['question']);
+    expect(cuesAt(cues, 0.7).map(c => c.kind)).toEqual(['question']);
+    expect(cuesAt(cues, 1.5, 'word').map(c => c.kind)).toEqual(['exclaim']);
+  });
+
+  it('starts at the start and ends before the end', () => {
+    expect(cuesAt(cues, 1, 'sentence').map(c => c.kind)).toEqual(['exclaim']);
+    expect(cuesAt(cues, 2, 'sentence')).toEqual([]);
+  });
+
+  it('accepts a missing list', () => {
+    expect(cuesAt(undefined, 1)).toEqual([]);
   });
 });

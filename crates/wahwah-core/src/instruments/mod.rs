@@ -208,6 +208,7 @@ pub fn render_instrument(
         warnings: Vec::new(),
         track: track.map(|o| note_track(score, o)),
         fit: None,
+        cues: Vec::new(),
     }
 }
 
