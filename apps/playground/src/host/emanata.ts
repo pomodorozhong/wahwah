@@ -45,178 +45,182 @@ export const EMANATA_LOOKS = [
 export type EmanataLook = (typeof EMANATA_LOOKS)[number]['id'];
 
 type Rand = () => number;
+type Pt = [number, number];
 const PAPER = '#fffaf0';
-const FONT = '"Comic Sans MS", "Chalkboard SE", system-ui, sans-serif';
 
-/** A bold glyph with a paper outline, so it reads over the cube and the backdrop. */
-function glyph(g: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, rotate: number, fill = INK): void {
-  if (px < 1) return;
-  g.save();
-  g.translate(x, y);
-  g.rotate(rotate);
-  g.font = `900 ${Math.round(px)}px ${FONT}`;
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.lineJoin = 'round';
-  g.lineWidth = px * 0.16;
-  g.strokeStyle = PAPER;
-  g.strokeText(text, 0, 0);
-  g.fillStyle = fill;
-  g.fillText(text, 0, 0);
-  g.restore();
-}
-
-/** A sweat drop, point up, `d` across. */
-function drop(g: CanvasRenderingContext2D, x: number, y: number, d: number, tilt = 0, fill = DROP): void {
-  if (d <= 0) return;
-  g.save();
-  g.translate(x, y);
-  g.rotate(tilt);
-  g.beginPath();
-  g.moveTo(0, -d * 1.8);
-  g.quadraticCurveTo(d * 1.1, -d * 0.2, d * 0.9, d * 0.4);
-  g.arc(0, d * 0.35, d * 0.9, 0, Math.PI);
-  g.quadraticCurveTo(-d * 1.1, -d * 0.2, 0, -d * 1.8);
-  g.fillStyle = fill;
-  g.fill();
-  g.lineWidth = Math.max(1, d * 0.25);
-  g.strokeStyle = INK;
-  g.stroke();
-  g.restore();
-}
-
-/** How one ink look draws its marks. Every look is ink lines around the head; they differ in the stroke and the marks. */
-interface InkStyle {
-  /** How each surprise line is drawn. */
+/**
+ * A look is one pen. Every mark (the surprise lines, ?, !, ?! and the sweat
+ * drop) is a stroke drawn with it, so they share the stroke's shape, its
+ * width, and one outline colour and thickness.
+ */
+interface Pen {
+  /** The shape of every stroke. */
   stroke: 'plain' | 'brush' | 'double' | 'sketch' | 'zigzag';
-  /** Scales the number of lines, their length and their width. */
+  /** Stroke width, as a fraction of the picture. */
+  width: number;
+  /** The paper outline around every stroke, as a multiple of the stroke width; 0 for none. */
+  outline: number;
+  /** How many surprise lines, and how long, relative to Ink lines. */
   count: number;
   length: number;
-  width: number;
-  /** `font` sets ? and ! in type; `drawn` draws them as ink strokes, like the lines. */
-  marks: 'font' | 'drawn';
-  /** A blue sweat drop, or one in ink only. */
-  drop: 'blue' | 'ink';
 }
 
-const INK_STYLES: Record<EmanataLook, InkStyle> = {
-  lines: { stroke: 'plain', count: 1, length: 1, width: 1, marks: 'font', drop: 'blue' },
-  brush: { stroke: 'brush', count: 1, length: 1.15, width: 1.7, marks: 'drawn', drop: 'ink' },
-  flash: { stroke: 'plain', count: 1.7, length: 1.5, width: 0.5, marks: 'drawn', drop: 'blue' },
-  ticks: { stroke: 'plain', count: 0.6, length: 0.55, width: 2, marks: 'font', drop: 'blue' },
-  double: { stroke: 'double', count: 0.8, length: 1, width: 0.8, marks: 'font', drop: 'blue' },
-  sketch: { stroke: 'sketch', count: 1, length: 1.1, width: 0.7, marks: 'drawn', drop: 'ink' },
-  zigzag: { stroke: 'zigzag', count: 0.8, length: 1.2, width: 0.8, marks: 'drawn', drop: 'blue' },
+const PENS: Record<EmanataLook, Pen> = {
+  lines: { stroke: 'plain', width: 0.018, outline: 0.7, count: 1, length: 1 },
+  brush: { stroke: 'brush', width: 0.017, outline: 0.6, count: 1, length: 1.15 },
+  flash: { stroke: 'plain', width: 0.009, outline: 1.2, count: 1.7, length: 1.5 },
+  ticks: { stroke: 'plain', width: 0.034, outline: 0.45, count: 0.6, length: 0.55 },
+  double: { stroke: 'double', width: 0.016, outline: 0.6, count: 0.8, length: 1 },
+  sketch: { stroke: 'sketch', width: 0.012, outline: 0, count: 1, length: 1.1 },
+  zigzag: { stroke: 'zigzag', width: 0.014, outline: 0.8, count: 0.8, length: 1.2 },
 };
 
-/** One surprise line from (x0, y0) out to (x1, y1), `w` pixels wide. */
-function strokeLine(g: CanvasRenderingContext2D, style: InkStyle['stroke'], x0: number, y0: number, x1: number, y1: number, w: number, r: Rand): void {
-  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len, ny = dx / len;
-  g.strokeStyle = INK;
-  g.fillStyle = INK;
-  g.lineWidth = w;
-  if (style === 'brush') {
-    // Thin where it leaves the head, full in the middle, to a point at the tip.
-    g.beginPath();
-    g.moveTo(x0 + nx * w * 0.15, y0 + ny * w * 0.15);
-    g.quadraticCurveTo(x0 + dx * 0.45 + nx * w * 0.9, y0 + dy * 0.45 + ny * w * 0.9, x1, y1);
-    g.quadraticCurveTo(x0 + dx * 0.45 - nx * w * 0.9, y0 + dy * 0.45 - ny * w * 0.9, x0 - nx * w * 0.15, y0 - ny * w * 0.15);
-    g.closePath();
-    g.fill();
-  } else if (style === 'double') {
-    for (const side of [-1, 1]) {
-      const o = side * w * 1.1;
-      const shorten = side > 0 ? 0.82 : 1;
-      g.beginPath();
-      g.moveTo(x0 + nx * o, y0 + ny * o);
-      g.lineTo(x0 + dx * shorten + nx * o, y0 + dy * shorten + ny * o);
-      g.stroke();
+/** A stroke to draw: its points, whether it closes, and the fill inside a closed one. */
+interface Mark { pts: Pt[]; closed?: boolean; fill?: string }
+
+function lerp(a: Pt, b: Pt, steps: number): Pt[] {
+  return Array.from({ length: steps + 1 }, (_, i) => [a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps]);
+}
+
+function cubic(p0: Pt, p1: Pt, p2: Pt, p3: Pt, steps: number): Pt[] {
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = i / steps, u = 1 - t;
+    return [0, 1].map(k => u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k]) as Pt;
+  });
+}
+
+function quad(p0: Pt, p1: Pt, p2: Pt, steps: number): Pt[] {
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = i / steps, u = 1 - t;
+    return [0, 1].map(k => u * u * p0[k] + 2 * u * t * p1[k] + t * t * p2[k]) as Pt;
+  });
+}
+
+/** Move unit-sized points to (x, y), `h` tall, turned by `rotate`. */
+function place(pts: Pt[], x: number, y: number, h: number, rotate: number): Pt[] {
+  const cos = Math.cos(rotate), sin = Math.sin(rotate);
+  return pts.map(([px, py]) => [x + (px * cos - py * sin) * h, y + (px * sin + py * cos) * h]);
+}
+
+/** A question mark's hook and stem, and its dot, in a unit box. */
+const QUESTION: Pt[] = [
+  ...cubic([-0.28, -0.22], [-0.3, -0.56], [0.32, -0.58], [0.3, -0.24], 18),
+  ...quad([0.3, -0.24], [0.27, -0.02], [0.02, 0.06], 8).slice(1),
+  ...lerp([0.02, 0.06], [0, 0.22], 3).slice(1),
+];
+const EXCLAIM: Pt[] = lerp([0.02, -0.5], [0, 0.2], 8);
+const MARK_DOT: Pt = [0, 0.4];
+
+/** A sweat drop, point up, in a unit box. */
+const DROP_SHAPE: Pt[] = [
+  ...quad([0, -0.9], [0.55, -0.1], [0.45, 0.2], 8),
+  ...Array.from({ length: 10 }, (_, i) => {
+    const a = (i + 1) / 10 * Math.PI;
+    return [Math.cos(a) * 0.45, 0.18 + Math.sin(a) * 0.45] as Pt;
+  }),
+  ...quad([-0.45, 0.2], [-0.55, -0.1], [0, -0.9], 8).slice(1),
+];
+
+/** Unit normal at each point of a path. */
+function normals(pts: Pt[]): Pt[] {
+  return pts.map((_, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+    return [-dy / len, dx / len];
+  });
+}
+
+function polyline(g: CanvasRenderingContext2D, pts: Pt[], closed = false): void {
+  g.beginPath();
+  pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  if (closed) g.closePath();
+}
+
+/** Turn a stroke's centre line into what this pen draws: one or more lines, or one filled outline for a brush. */
+function penPaths(pen: Pen, mark: Mark, w: number, r: Rand): { lines: Pt[][]; brush: Pt[] | null } {
+  const pts = mark.pts;
+  const n = normals(pts);
+  const shift = (o: (i: number) => number) => pts.map(([x, y], i) => [x + n[i][0] * o(i), y + n[i][1] * o(i)] as Pt);
+  switch (pen.stroke) {
+    case 'brush': {
+      if (mark.closed) return { lines: [pts], brush: null };
+      // Thin where it starts, full in the middle, to a point at the end.
+      const last = pts.length - 1;
+      const half = (i: number) => w * (0.12 + 0.88 * Math.pow(Math.sin(Math.PI * Math.min(1, (i / last) * 1.15)), 0.8));
+      return { lines: [], brush: [...shift(half), ...shift(i => -half(i)).reverse()] };
     }
-  } else if (style === 'sketch') {
-    // Two quick passes that don't quite agree, like pencil.
-    g.globalAlpha = 0.85;
-    for (let pass = 0; pass < 2; pass++) {
-      const j = () => r() * w * 1.6;
-      g.beginPath();
-      g.moveTo(x0 + j(), y0 + j());
-      g.lineTo(x1 + dx * 0.06 * pass + j(), y1 + dy * 0.06 * pass + j());
-      g.stroke();
+    case 'double':
+      return { lines: [shift(() => w * 0.75), shift(() => -w * 0.75)], brush: null };
+    case 'sketch': {
+      // Two quick passes that don't quite agree, like pencil.
+      const pass = () => { const dx = r() * w * 1.4, dy = r() * w * 1.4; return pts.map(([x, y]) => [x + dx + r() * w * 0.3, y + dy + r() * w * 0.3] as Pt); };
+      return { lines: [pass(), pass()], brush: null };
     }
-    g.globalAlpha = 1;
-  } else if (style === 'zigzag') {
-    const steps = 4;
-    g.beginPath();
-    g.moveTo(x0, y0);
-    for (let i = 1; i <= steps; i++) {
-      const t = i / steps, side = i === steps ? 0 : (i % 2 ? 1 : -1) * w * 1.6;
-      g.lineTo(x0 + dx * t + nx * side, y0 + dy * t + ny * side);
-    }
-    g.stroke();
-  } else {
-    g.beginPath();
-    g.moveTo(x0, y0);
-    g.lineTo(x1, y1);
-    g.stroke();
+    case 'zigzag':
+      return { lines: [shift(i => (i === 0 || i === pts.length - 1 ? 0 : (i % 2 ? 1 : -1) * w * 0.9))], brush: null };
+    default:
+      return { lines: [pts], brush: null };
   }
 }
 
-/** A question mark or exclamation mark drawn as ink strokes, `h` pixels tall, with a paper edge. */
-function drawnMark(g: CanvasRenderingContext2D, mark: '?' | '!', x: number, y: number, h: number, rotate: number, brush: boolean): void {
-  if (h < 2) return;
-  const path = () => {
-    g.beginPath();
-    if (mark === '?') {
-      g.moveTo(-0.28 * h, -0.22 * h);
-      g.bezierCurveTo(-0.3 * h, -0.56 * h, 0.32 * h, -0.58 * h, 0.3 * h, -0.24 * h);
-      g.quadraticCurveTo(0.27 * h, -0.02 * h, 0.02 * h, 0.06 * h);
-      g.lineTo(0, 0.22 * h);
-    } else {
-      g.moveTo(0.02 * h, -0.5 * h);
-      g.lineTo(0, 0.2 * h);
-    }
-  };
-  const dot = (fill: string, grow: number) => {
-    g.beginPath();
-    g.arc(0, 0.42 * h, h * 0.075 * grow, 0, Math.PI * 2);
-    g.fillStyle = fill;
-    g.fill();
-  };
-  const width = h * (brush ? 0.15 : 0.11) * (mark === '!' ? 1.35 : 1);
-  g.save();
-  g.translate(x, y);
-  g.rotate(rotate);
+/** Draw every mark with one pen: the paper outline under all of them first, then the fills, then the ink. */
+function drawWithPen(g: CanvasRenderingContext2D, pen: Pen, marks: Mark[], dots: Pt[], w: number, r: Rand): void {
+  const lineWidth = pen.stroke === 'double' ? w * 0.6 : pen.stroke === 'sketch' ? w * 0.8 : w;
+  const shapes = marks.map(m => ({ m, ...penPaths(pen, m, w, r) }));
+  const dotRadius = w * 0.95;
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  path();
-  g.strokeStyle = PAPER;
-  g.lineWidth = width + h * 0.08;
-  g.stroke();
-  dot(PAPER, 1.7);
-  path();
-  g.strokeStyle = INK;
-  g.lineWidth = width;
-  g.stroke();
-  dot(INK, 1);
-  g.restore();
+  const pass = (color: string, grow: number) => {
+    g.strokeStyle = color;
+    g.fillStyle = color;
+    for (const { m, lines, brush } of shapes) {
+      for (const line of lines) {
+        polyline(g, line, m.closed);
+        g.lineWidth = lineWidth + grow * 2;
+        g.stroke();
+      }
+      if (brush) {
+        polyline(g, brush, true);
+        if (grow) { g.lineWidth = grow * 2; g.stroke(); }
+        g.fill();
+      }
+    }
+    for (const [x, y] of dots) {
+      g.beginPath();
+      g.arc(x, y, dotRadius + grow, 0, Math.PI * 2);
+      g.fill();
+    }
+  };
+  if (pen.outline > 0) pass(PAPER, w * pen.outline);
+  for (const { m } of shapes) {
+    if (!m.fill) continue;
+    polyline(g, m.pts, true);
+    g.fillStyle = m.fill;
+    g.fill();
+  }
+  if (pen.stroke === 'sketch') g.globalAlpha = 0.9;
+  pass(INK, 0);
+  g.globalAlpha = 1;
 }
 
-/** Ink lines and their variants: surprise lines in two fans for `!`, a question mark and a sweat drop for `?`. */
-function ink(look: EmanataLook) {
-  const style = INK_STYLES[look];
+/** One look: surprise lines in two fans for `!`, a question mark and a sweat drop for `?`, both for `?!`, all with the look's pen. */
+function inkLook(look: EmanataLook) {
+  const pen = PENS[look];
   return (g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void => {
     const c = size / 2;
+    const w = size * pen.width * (0.6 + 0.4 * grow);
+    const marks: Mark[] = [];
+    const dots: Pt[] = [];
     if (kind !== 'question') {
       // Two fans from the head's upper corners leave the top clear, since a tightly framed view crops it.
-      const count = Math.max(2, 2 * Math.round((1 + Math.round(strength * 3)) * style.count));
-      const w = size * 0.018 * style.width * (0.6 + 0.4 * grow);
+      const count = Math.max(2, 2 * Math.round((1 + Math.round(strength * 3)) * pen.count));
       for (let i = 0; i < count; i++) {
         const t = (i + 0.5) / count;
         const degrees = t < 0.5 ? -170 + 110 * t : -120 + 110 * t;
         const a = degrees * Math.PI / 180 + r() * 0.04;
         const from = size * (0.33 + r() * 0.01);
-        const to = from + size * (0.1 + strength * 0.03 + r() * 0.01) * style.length * grow;
-        strokeLine(g, style.stroke, c + Math.cos(a) * from, c + Math.sin(a) * from, c + Math.cos(a) * to, c + Math.sin(a) * to, w, r);
+        const to = from + size * (0.1 + strength * 0.03 + r() * 0.01) * pen.length * grow;
+        marks.push({ pts: lerp([c + Math.cos(a) * from, c + Math.sin(a) * from], [c + Math.cos(a) * to, c + Math.sin(a) * to], 6) });
       }
     }
     if (kind !== 'exclaim') {
@@ -224,26 +228,22 @@ function ink(look: EmanataLook) {
       const x = c + size * reach + r() * size * 0.005, y = c - size * reach + r() * size * 0.005;
       const h = size * (0.15 + strength * 0.06) * grow;
       const tilt = 0.18 + r() * 0.04;
-      if (style.marks === 'font') {
-        glyph(g, kind === 'interrobang' ? '?!' : '?', x, y, h, tilt);
-      } else {
-        const brush = style.stroke === 'brush';
-        if (kind === 'interrobang') {
-          drawnMark(g, '?', x - h * 0.22, y, h, tilt, brush);
-          drawnMark(g, '!', x + h * 0.25, y + h * 0.04, h, tilt, brush);
-        } else {
-          drawnMark(g, '?', x, y, h, tilt, brush);
-        }
+      const glyphs: [Pt[], number][] = kind === 'interrobang' ? [[QUESTION, -0.3], [EXCLAIM, 0.3]] : [[QUESTION, 0]];
+      for (const [shape, dx] of glyphs) {
+        const gx = x + dx * h * Math.cos(tilt), gy = y + dx * h * Math.sin(tilt);
+        marks.push({ pts: place(shape, gx, gy, h, tilt) });
+        dots.push(place([MARK_DOT], gx, gy, h, tilt)[0]);
       }
       if (kind === 'question') {
-        const dx = c - size * 0.3 + r() * size * 0.004, dy = c - size * (0.1 + 0.04 * grow), d = size * 0.04 * grow;
-        drop(g, dx, dy, d, 0, style.drop === 'blue' ? DROP : PAPER);
+        const d = size * 0.085 * grow;
+        if (d > 1) marks.push({ pts: place(DROP_SHAPE, c - size * 0.3, c - size * (0.1 + 0.04 * grow), d, 0), closed: true, fill: DROP });
       }
     }
+    drawWithPen(g, pen, marks, dots, w, r);
   };
 }
 
-const LOOKS = Object.fromEntries(EMANATA_LOOKS.map(l => [l.id, ink(l.id)])) as Record<EmanataLook, ReturnType<typeof ink>>;
+const LOOKS = Object.fromEntries(EMANATA_LOOKS.map(l => [l.id, inkLook(l.id)])) as Record<EmanataLook, ReturnType<typeof inkLook>>;
 
 /**
  * Draw one emanata picture into a square of `size` pixels, centred on the head.
