@@ -36,7 +36,8 @@ export class VrmFace implements FaceHost {
   private readonly jawAngles = new Map<string, number>();
   private readonly extent = new THREE.Vector3();
   private poseClock = 0;
-  private readonly emanata = new Emanata();
+  /** The cube is taller than the gumdrop the marks were drawn around, with square shoulders. */
+  private readonly emanata = new Emanata(512, { height: 1.22, spread: 1.12 });
   /** The emanata picture's width: twice the resting cube, so the head fills about its middle half. */
   private emanataSize = 1;
   private readonly headBox = new THREE.Box3();
