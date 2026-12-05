@@ -18,8 +18,7 @@ export const MIN_HOLD_SECONDS = 0.7;
 const POP_IN = [0.45, 0.8];
 const POP_OUT = [0.75, 0.45, 0.2];
 
-const INK = '#3a2a1c';
-const DROP = '#7cc3ea';
+const INK = '#000';
 
 /** A repeatable random sequence, so a drawing index always draws the same picture. */
 function jitter(seed: number): () => number {
@@ -66,13 +65,13 @@ interface Pen {
 }
 
 const PENS: Record<EmanataLook, Pen> = {
-  lines: { stroke: 'plain', width: 0.018, outline: 0.7, count: 1, length: 1 },
-  brush: { stroke: 'brush', width: 0.017, outline: 0.6, count: 1, length: 1.15 },
-  flash: { stroke: 'plain', width: 0.009, outline: 1.2, count: 1.7, length: 1.5 },
-  ticks: { stroke: 'plain', width: 0.034, outline: 0.45, count: 0.6, length: 0.55 },
-  double: { stroke: 'double', width: 0.016, outline: 0.6, count: 0.8, length: 1 },
+  lines: { stroke: 'plain', width: 0.018, outline: 0, count: 1, length: 1 },
+  brush: { stroke: 'brush', width: 0.017, outline: 0, count: 1, length: 1.15 },
+  flash: { stroke: 'plain', width: 0.009, outline: 0, count: 1.7, length: 1.5 },
+  ticks: { stroke: 'plain', width: 0.034, outline: 0, count: 0.6, length: 0.55 },
+  double: { stroke: 'double', width: 0.016, outline: 0, count: 0.8, length: 1 },
   sketch: { stroke: 'sketch', width: 0.012, outline: 0, count: 1, length: 1.1 },
-  zigzag: { stroke: 'zigzag', width: 0.014, outline: 0.8, count: 0.8, length: 1.2 },
+  zigzag: { stroke: 'zigzag', width: 0.014, outline: 0, count: 0.8, length: 1.2 },
 };
 
 /** A stroke to draw: its points, whether it closes, and the fill inside a closed one. */
@@ -198,9 +197,7 @@ function drawWithPen(g: CanvasRenderingContext2D, pen: Pen, marks: Mark[], dots:
     g.fillStyle = m.fill;
     g.fill();
   }
-  if (pen.stroke === 'sketch') g.globalAlpha = 0.9;
   pass(INK, 0);
-  g.globalAlpha = 1;
 }
 
 /** One look: surprise lines in two fans for `!`, a question mark and a sweat drop for `?`, both for `?!`, all with the look's pen. */
@@ -236,7 +233,7 @@ function inkLook(look: EmanataLook) {
       }
       if (kind === 'question') {
         const d = size * 0.085 * grow;
-        if (d > 1) marks.push({ pts: place(DROP_SHAPE, c - size * 0.3, c - size * (0.1 + 0.04 * grow), d, 0), closed: true, fill: DROP });
+        if (d > 1) marks.push({ pts: place(DROP_SHAPE, c - size * 0.3, c - size * (0.1 + 0.04 * grow), d, 0), closed: true, fill: INK });
       }
     }
     drawWithPen(g, pen, marks, dots, w, r);
