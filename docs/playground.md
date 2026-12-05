@@ -40,7 +40,7 @@ For a rehearsal, select **Demo voice** as the input. It can answer the calibrati
 
 **Response → Mouth shape from** explains the selected analysis mode. **Your voice profile** matches calibrated sounds; **uLipSync-style** smooths those matches with a spring. **Formants** estimates vowel resonances without calibration. **Brightness only** approximates wide or rounded lips from the sound's brightness, while **Loudness only** moves just the jaw.
 
-The **Vowel map** circle, in the list under the puppet, and one-second trail need running input, **Puppet output** enabled, and **Formants** selected. The map plots F1 (openness, down) and F2 (front, left). Other analysis modes do not measure F1/F2, so the mouth can move while the map has no circle. Silence and unvoiced sounds can also leave the map empty.
+The **Vowel map** circle, in the list under the puppet, and one-second trail need running input and **Formants** selected. The map plots F1 (openness, down) and F2 (front, left). Other analysis modes do not measure F1/F2, so the mouth can move while the map has no circle. Silence and unvoiced sounds can also leave the map empty.
 
 ### Compare timing on one recording
 
@@ -50,9 +50,9 @@ If timing improves but the shapes still look jumpy, compare **Your voice profile
 
 ## Watch the puppet
 
-The playground starts with **Tofu cube**, the white, clipped-corner puppet. It follows the same mouth controls in text, phoneme, and microphone modes. The controls sit on the stage: **Tofu** or **Debug**, the **Puppet** menu with **Puppet output**, **Idle motion** and **Emanata**, and **Reset view**.
+The playground starts with **Tofu cube**, the white, clipped-corner puppet. It follows the same mouth controls in text, phoneme, and microphone modes. The controls sit on the stage: **Tofu** or **Debug**, the **Puppet** menu with **Idle motion**, **Emanata** and **Look**, and **Reset view**.
 
-A line with `!` or `?` makes Tofu react with emanata, comic marks around the head: surprise lines for `!`, a question mark and a sweat drop for `?`, and both for `?!`. Try the **A greeting** example. **Emanata** in the **Puppet** menu chooses whether they cover the **Last word** before the mark or the **Whole sentence**, or turns them **Off**. Each reaction pops in, holds through the pause after the mark (at least 0.7 s, so a reaction on one short word still reads), then shrinks away, and it moves with the cube as it leans. The playback monitor shows the same spans as bands along its bottom, labelled `!`, `?` or `?!`. The marks are a simple example of how a host can draw the cues, not final art.
+A line with `!` or `?` makes Tofu react with emanata, comic marks around the head: surprise lines for `!`, a question mark and a sweat drop for `?`, and both for `?!`. Try the **A greeting** example. **Emanata** in the **Puppet** menu chooses whether they cover the **Last word** before the mark or the **Whole sentence**, or turns them **Off**. **Look** chooses how they are drawn: **Ink lines**, **Manga** (speed wedges and a big mark, or a rising run of question marks), **Sticker** (a yellow starburst or a thought cloud), **Jolt and swirl** (shake arcs and flying sweat, or a dizzy spiral) or **Symbol tag** (a small coloured tag like a game's status icon). Each reaction pops in, holds through the pause after the mark (at least 0.7 s, so a reaction on one short word still reads), then shrinks away, and it moves with the cube as it leans. The playback monitor shows the same spans as bands along its bottom, labelled `!`, `?` or `?!`. The marks are a simple example of how a host can draw the cues, not final art.
 
 To drive other characters, use [`wahwah-avatar`](https://github.com/pomodorozhong/wahwah-avatar), which plays the same performance on your own VRM models.
 
