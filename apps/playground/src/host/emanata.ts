@@ -107,7 +107,8 @@ const QUESTION: Pt[] = [
   ...quad([0.3, -0.24], [0.27, -0.02], [0.02, 0.06], 8).slice(1),
   ...lerp([0.02, 0.06], [0, 0.22], 3).slice(1),
 ];
-const EXCLAIM: Pt[] = lerp([0.02, -0.5], [0, 0.2], 8);
+// As tall as the question mark, with its dot on the same line.
+const EXCLAIM: Pt[] = lerp([0.01, -0.54], [0, 0.22], 8);
 const MARK_DOT: Pt = [0, 0.4];
 
 /** A sweat drop, point up, in a unit box. */
@@ -200,7 +201,10 @@ function drawWithPen(g: CanvasRenderingContext2D, pen: Pen, marks: Mark[], dots:
   pass(INK, 0);
 }
 
-/** One look: surprise lines in two fans for `!`, a question mark and a sweat drop for `?`, both for `?!`, all with the look's pen. */
+/**
+ * One look, all with the look's pen: surprise lines in two fans for `!`, a question
+ * mark and a sweat drop for `?`, and for `?!` the left fan with the two marks on the right.
+ */
 function inkLook(look: EmanataLook) {
   const pen = PENS[look];
   return (g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void => {
@@ -210,10 +214,13 @@ function inkLook(look: EmanataLook) {
     const dots: Pt[] = [];
     if (kind !== 'question') {
       // Two fans from the head's upper corners leave the top clear, since a tightly framed view crops it.
-      const count = Math.max(2, 2 * Math.round((1 + Math.round(strength * 3)) * pen.count));
+      // With `?!` the marks take the right side, so only the left fan is drawn.
+      const both = kind === 'exclaim';
+      const perFan = Math.max(1, Math.round((1 + Math.round(strength * 3)) * pen.count));
+      const count = both ? 2 * perFan : perFan;
       for (let i = 0; i < count; i++) {
         const t = (i + 0.5) / count;
-        const degrees = t < 0.5 ? -170 + 110 * t : -120 + 110 * t;
+        const degrees = both ? (t < 0.5 ? -170 + 110 * t : -120 + 110 * t) : -170 + 55 * t;
         const a = degrees * Math.PI / 180 + r() * 0.04;
         const from = size * (0.33 + r() * 0.01);
         const to = from + size * (0.1 + strength * 0.03 + r() * 0.01) * pen.length * grow;
@@ -221,11 +228,14 @@ function inkLook(look: EmanataLook) {
       }
     }
     if (kind !== 'exclaim') {
-      const reach = 0.22 + 0.08 * grow;
-      const x = c + size * reach + r() * size * 0.005, y = c - size * reach + r() * size * 0.005;
-      const h = size * (0.15 + strength * 0.06) * grow;
-      const tilt = 0.18 + r() * 0.04;
-      const glyphs: [Pt[], number][] = kind === 'interrobang' ? [[QUESTION, -0.3], [EXCLAIM, 0.3]] : [[QUESTION, 0]];
+      // Beside the cube's top-right corner: clear of its outline, and low enough that a tight frame doesn't crop it.
+      const pair = kind === 'interrobang';
+      const x = c + size * ((pair ? 0.25 : 0.28) + 0.04 * grow) + r() * size * 0.005;
+      const y = c - size * ((pair ? 0.26 : 0.23) + 0.06 * grow) + r() * size * 0.005;
+      const h = size * (0.15 + strength * 0.06) * grow * (pair ? 0.85 : 1);
+      // A pair stands nearly upright, so the two marks share a baseline.
+      const tilt = (pair ? 0.06 : 0.18) + r() * 0.03;
+      const glyphs: [Pt[], number][] = pair ? [[QUESTION, -0.24], [EXCLAIM, 0.34]] : [[QUESTION, 0]];
       for (const [shape, dx] of glyphs) {
         const gx = x + dx * h * Math.cos(tilt), gy = y + dx * h * Math.sin(tilt);
         marks.push({ pts: place(shape, gx, gy, h, tilt) });
@@ -233,7 +243,7 @@ function inkLook(look: EmanataLook) {
       }
       if (kind === 'question') {
         const d = size * 0.085 * grow;
-        if (d > 1) marks.push({ pts: place(DROP_SHAPE, c - size * 0.3, c - size * (0.1 + 0.04 * grow), d, 0), closed: true, fill: INK });
+        if (d > 1) marks.push({ pts: place(DROP_SHAPE, c - size * 0.3, c - size * (0.1 + 0.04 * grow), d, 0), closed: true });
       }
     }
     drawWithPen(g, pen, marks, dots, w, r);
