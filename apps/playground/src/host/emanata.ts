@@ -263,13 +263,15 @@ function markerLook(g: CanvasRenderingContext2D, size: number, kind: CueKind, st
   const marks: Mark[] = [];
   if (kind !== 'question') {
     // Valleys close to the corner, spikes out from it: up, up-right and right, the middle one tallest.
-    const px = c + size * 0.27, py = c - size * 0.225;
-    const reach = size * 0.14 * (0.85 + 0.3 * strength) * grow;
+    const px = c + size * 0.29, py = c - size * 0.25;
+    const reach = size * 0.12 * (0.85 + 0.3 * strength) * grow;
+    // Dips at 45% of a spike's length, as in jadereaper's broken stars, so each spike opens wide.
+    const dip = size * 0.12 * 0.45 * grow;
     const valleys = [-155, -80, -22, 38], tips = [-118, -50, 8], tall = [0.85, 1.1, 0.8];
     const at = (deg: number, radius: number): Pt => [px + Math.cos(deg * Math.PI / 180) * radius, py + Math.sin(deg * Math.PI / 180) * radius];
     const pts: Pt[] = [];
     valleys.forEach((v, i) => {
-      pts.push(at(v + r() * 6, size * 0.04 * grow));
+      pts.push(at(v + r() * 6, dip));
       if (i < tips.length) pts.push(at(tips[i] + r() * 6, reach * tall[i]));
     });
     marks.push({ pts: wobble(pts) });
