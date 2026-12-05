@@ -33,6 +33,7 @@ function jitter(seed: number): () => number {
 
 /** How the marks are drawn. Each look covers all three cue kinds. */
 export const EMANATA_LOOKS = [
+  { id: 'marker', label: 'Shock and squiggle' },
   { id: 'lines', label: 'Ink lines' },
   { id: 'brush', label: 'Brush strokes' },
   { id: 'flash', label: 'Thin flash' },
@@ -64,7 +65,7 @@ interface Pen {
   length: number;
 }
 
-const PENS: Record<EmanataLook, Pen> = {
+const PENS: Record<Exclude<EmanataLook, 'marker'>, Pen> = {
   lines: { stroke: 'plain', width: 0.018, outline: 0, count: 1, length: 1 },
   brush: { stroke: 'brush', width: 0.017, outline: 0, count: 1, length: 1.15 },
   flash: { stroke: 'plain', width: 0.009, outline: 0, count: 1.7, length: 1.5 },
@@ -205,7 +206,7 @@ function drawWithPen(g: CanvasRenderingContext2D, pen: Pen, marks: Mark[], dots:
  * One look, all with the look's pen: surprise lines in two fans for `!`, a question
  * mark and a sweat drop for `?`, and for `?!` the left fan with the two marks on the right.
  */
-function inkLook(look: EmanataLook) {
+function inkLook(look: Exclude<EmanataLook, 'marker'>) {
   const pen = PENS[look];
   return (g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void => {
     const c = size / 2;
@@ -250,14 +251,59 @@ function inkLook(look: EmanataLook) {
   };
 }
 
-const LOOKS = Object.fromEntries(EMANATA_LOOKS.map(l => [l.id, inkLook(l.id)])) as Record<EmanataLook, ReturnType<typeof inkLook>>;
+/**
+ * Shock and squiggle, in one thick black marker: for `!` a jagged burst hugging
+ * the head's upper-right corner, open toward the head; for `?` a scribbled run
+ * of loops above its upper-left corner; for `?!` both.
+ */
+function markerLook(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, r: Rand, grow: number): void {
+  const c = size / 2;
+  const w = size * 0.024 * (0.6 + 0.4 * grow);
+  const wobble = (pts: Pt[]) => pts.map(([x, y]) => [x + r() * size * 0.003, y + r() * size * 0.003] as Pt);
+  const marks: Mark[] = [];
+  if (kind !== 'question') {
+    // Valleys close to the corner, spikes out from it: up, up-right and right, the middle one tallest.
+    const px = c + size * 0.27, py = c - size * 0.225;
+    const reach = size * 0.14 * (0.85 + 0.3 * strength) * grow;
+    const valleys = [-155, -80, -22, 38], tips = [-118, -50, 8], tall = [0.85, 1.1, 0.8];
+    const at = (deg: number, radius: number): Pt => [px + Math.cos(deg * Math.PI / 180) * radius, py + Math.sin(deg * Math.PI / 180) * radius];
+    const pts: Pt[] = [];
+    valleys.forEach((v, i) => {
+      pts.push(at(v + r() * 6, size * 0.04 * grow));
+      if (i < tips.length) pts.push(at(tips[i] + r() * 6, reach * tall[i]));
+    });
+    marks.push({ pts: wobble(pts) });
+  }
+  if (kind !== 'exclaim') {
+    // A prolate cycloid: a pen running right that loops back on itself, tall and leaning forward.
+    const loops = 2 + Math.round(strength * 1.5);
+    const qx = c - size * 0.29, qy = c - size * 0.33;
+    const sx = size * 0.0064 * grow, sy = size * 0.014 * grow, lean = -0.4;
+    const start = -0.6 * Math.PI, end = loops * 2 * Math.PI + 0.4;
+    const mid = (start + end) / 2;
+    const pts: Pt[] = [];
+    for (let t = start; t <= end; t += 0.15) {
+      // The loops turn at the top, like a hand writing a run of cursive l's.
+      const x = (t - mid) - 2.3 * Math.sin(t), y = 1 - 2.3 * Math.cos(t);
+      const lx = x * sx, ly = y * sy;
+      pts.push([qx + lx * Math.cos(lean) - ly * Math.sin(lean), qy + lx * Math.sin(lean) + ly * Math.cos(lean)]);
+    }
+    marks.push({ pts: wobble(pts) });
+  }
+  drawWithPen(g, { stroke: 'plain', width: 0.024, outline: 0, count: 1, length: 1 }, marks, [], w, r);
+}
+
+const LOOKS = {
+  marker: markerLook,
+  ...Object.fromEntries(EMANATA_LOOKS.filter(l => l.id !== 'marker').map(l => [l.id, inkLook(l.id as Exclude<EmanataLook, 'marker'>)])),
+} as Record<EmanataLook, typeof markerLook>;
 
 /**
  * Draw one emanata picture into a square of `size` pixels, centred on the head.
  * The head fills about the middle half; the marks sit around its top. `grow`
  * (0 to 1) shrinks the marks toward the head, for the pop-in and pop-out.
  */
-export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'lines'): void {
+export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'marker'): void {
   g.clearRect(0, 0, size, size);
   g.lineCap = 'round';
   g.lineJoin = 'round';
@@ -284,7 +330,7 @@ export class Emanata {
   private clock = 0;
   private drawing = 0;
   /** How the marks are drawn; a change shows from the next drawing. */
-  look: EmanataLook = 'lines';
+  look: EmanataLook = 'marker';
 
   constructor(private readonly pixels = 512) {
     this.sprite.renderOrder = 10;
