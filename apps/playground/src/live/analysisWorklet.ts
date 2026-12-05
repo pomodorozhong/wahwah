@@ -15,7 +15,6 @@ const BUFFER = 4096;
 export type ToWorklet =
   | { type: 'settings'; settings: LiveSettings }
   | { type: 'profile'; profile: VoiceProfile | null }
-  | { type: 'enabled'; puppet: boolean }
   | { type: 'calibrating'; on: boolean }
   | { type: 'reset' };
 
@@ -37,7 +36,6 @@ class MouthAnalysisProcessor extends AudioWorkletProcessor {
   private sinceHop = 0;
   private readonly hop: number;
   private readonly estimator = new LiveMouthEstimator();
-  private puppet = true;
   private calibrating = false;
   private readonly shortFrame = new Float32Array(SHORT);
   private readonly longFrame: Float32Array;
@@ -50,7 +48,6 @@ class MouthAnalysisProcessor extends AudioWorkletProcessor {
       const m = e.data;
       if (m.type === 'settings') this.estimator.settings = m.settings;
       else if (m.type === 'profile') this.estimator.setProfile(m.profile);
-      else if (m.type === 'enabled') this.puppet = m.puppet;
       else if (m.type === 'calibrating') this.calibrating = m.on;
       else if (m.type === 'reset') this.estimator.reset();
     };
@@ -89,7 +86,7 @@ class MouthAnalysisProcessor extends AudioWorkletProcessor {
     const level = Math.sqrt(sum / SHORT);
     const spectrum = magnitudeSpectrumDb(short);
     const dt = this.hop / sampleRate;
-    const frame = this.puppet ? this.estimator.process(short, spectrum, sampleRate, dt, long) : null;
+    const frame = this.estimator.process(short, spectrum, sampleRate, dt, long);
     const features = this.calibrating ? frameFeatures(short, spectrum, sampleRate, long) : null;
     const msg: FromWorklet = { type: 'frame', time: currentTime, level, frame, features, costMs: Date.now() - t0 };
     this.port.postMessage(msg);

@@ -115,7 +115,7 @@ export function mountLive(root: HTMLElement, view: PuppetView, signal: AbortSign
         'Vowel map',
         `<canvas id="vowelMap" class="vowel-map" aria-describedby="vowelMapHint"></canvas>
         <p class="hint" id="vowelMapHint">F1 (openness, down) and F2 (front, left) place your voice against the reference vowels. The circle shows the latest detected vowel; the fading trail covers the last second.</p>
-        <p class="hint">To see the circle, start the input, enable Puppet output, and select Formants under Voice → Mouth shape from. Other modes do not measure F1/F2 and show no circle. Silence and unvoiced sounds may also leave the map empty.</p>`,
+        <p class="hint">To see the circle, start the input and select Formants under Voice → Mouth shape from. Other modes do not measure F1/F2 and show no circle. Silence and unvoiced sounds may also leave the map empty.</p>`,
       ) +
       disclosure(
         'Latency',
@@ -198,7 +198,6 @@ export function mountLive(root: HTMLElement, view: PuppetView, signal: AbortSign
     if (!running?.worklet) return;
     post({ type: 'settings', settings: { ...estimator.settings } });
     post({ type: 'profile', profile });
-    post({ type: 'enabled', puppet: view.puppetEnabled });
     post({ type: 'calibrating', on: calibration.running });
   }
 
@@ -660,7 +659,7 @@ export function mountLive(root: HTMLElement, view: PuppetView, signal: AbortSign
       }
       return null;
     }
-    return { controls: view.puppetEnabled ? mouthAt(analysed, t) : { ...NEUTRAL }, t };
+    return { controls: mouthAt(analysed, t), t };
   }
 
   function renderLatency(): void {
@@ -705,7 +704,6 @@ export function mountLive(root: HTMLElement, view: PuppetView, signal: AbortSign
           ['F1 / F2', f && f.f1 ? `${f.f1.toFixed(0)} / ${f.f2.toFixed(0)} Hz` : '–'],
           ['speaker scale', f ? `×${f.speakerScale.toFixed(2)}` : '–'],
           ['centroid', f && f.centroidHz ? `${f.centroidHz.toFixed(0)} Hz` : '–'],
-          ['estimator', view.puppetEnabled ? 'running' : 'off — puppet output disabled'],
         ]
       : [['input', 'stopped']];
     byId('diag').innerHTML = rows.map(([k, v]) => `<div class="row"><span>${k}</span><b>${v}</b></div>`).join('');
@@ -867,7 +865,7 @@ export function mountLive(root: HTMLElement, view: PuppetView, signal: AbortSign
     if (input?.worklet) {
       // Analysis happens on the audio thread; just draw its latest result.
       level = workletLevel;
-      if (view.puppetEnabled && lastFrame) controls = lastFrame;
+      if (lastFrame) controls = lastFrame;
       frameDts.push(dt);
       if (frameDts.length > 60) frameDts.shift();
       const f = lastFrame;
@@ -884,12 +882,10 @@ export function mountLive(root: HTMLElement, view: PuppetView, signal: AbortSign
       // Same spectrum as the tests and calibration use (Blackman window, dB).
       const specBuf = magnitudeSpectrumDb(shortFrame);
       calibration.frame(now, calibration.running ? frameFeatures(shortFrame, specBuf, sr, longFrame) : null);
-      if (view.puppetEnabled) {
-        lastFrame = estimator.process(shortFrame, specBuf, sr, dt, longFrame);
-        estimatorRuns++;
-        controls = lastFrame;
-        if (lastFrame.f1 && lastFrame.f2) vowelTrail.push({ t, f1: lastFrame.f1, f2: lastFrame.f2 });
-      }
+      lastFrame = estimator.process(shortFrame, specBuf, sr, dt, longFrame);
+      estimatorRuns++;
+      controls = lastFrame;
+      if (lastFrame.f1 && lastFrame.f2) vowelTrail.push({ t, f1: lastFrame.f1, f2: lastFrame.f2 });
       frameDts.push(dt);
       if (frameDts.length > 60) frameDts.shift();
       const f = lastFrame;
@@ -947,10 +943,6 @@ export function mountLive(root: HTMLElement, view: PuppetView, signal: AbortSign
   monitorEl.addEventListener('change', () => {
     if (running?.monitor) running.monitor.gain.value = monitorEl.checked ? 1 : 0;
   });
-  view.puppetEl.addEventListener('change', () => {
-    if (!view.puppetEnabled) view.follower.relax();
-    syncWorklet();
-  }, { signal });
   threadEl().addEventListener('change', () => {
     if (running || pending) void start();
   });
@@ -964,7 +956,6 @@ export function mountLive(root: HTMLElement, view: PuppetView, signal: AbortSign
         source: sourceEl.value,
         frame: lastFrame,
         controls: { ...view.follower.controls },
-        puppetEnabled: view.puppetEnabled,
         estimatorRuns,
         view: view.view,
         motion: view.motion.current,

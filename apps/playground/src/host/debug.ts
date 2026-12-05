@@ -24,7 +24,7 @@ export class DebugPuppet {
     this.canvas.hidden = !v;
   }
 
-  render(motion: FaceMotion, puppetEnabled: boolean): void {
+  render(motion: FaceMotion): void {
     const c = this.canvas;
     const dpr = Math.min(window.devicePixelRatio, 2);
     const W = c.clientWidth;
@@ -61,7 +61,7 @@ export class DebugPuppet {
       g.stroke();
     });
 
-    g.strokeStyle = puppetEnabled ? '#e6e9f0' : '#4a5168';
+    g.strokeStyle = '#e6e9f0';
     g.lineWidth = 2;
     ellipse(g, cx, cy + (bottom - top) / 2, halfW, (bottom + top) / 2);
     g.stroke();
@@ -74,19 +74,15 @@ export class DebugPuppet {
     g.setLineDash([]);
     g.globalAlpha = 1;
 
-    if (!puppetEnabled) {
-      label(g, cx, cy - 40 * scale, 'puppet output off', '#8a93a8', 'center');
-    } else {
-      // Jaw: vertical, from the bottom lip. Down = opening.
-      arrowPair(g, cx, cy + bottom + 6, 0, 1, motion.jawOpen.velocity, motion.jawOpen.force, COLORS.jawOpen);
-      // Width: horizontal, from both corners. Outward = widening.
-      const midY = cy + (bottom - top) / 2;
-      arrowPair(g, cx + halfW + 6, midY, 1, 0, motion.lipWidth.velocity, motion.lipWidth.force, COLORS.lipWidth);
-      arrowPair(g, cx - halfW - 6, midY, -1, 0, motion.lipWidth.velocity, motion.lipWidth.force, COLORS.lipWidth);
-      // Round: diagonal, out from the ring. Outward = rounding/protruding.
-      const d = Math.SQRT1_2;
-      arrowPair(g, cx + ring * d, midY - ring * 0.8 * d, d, -d, motion.lipRound.velocity, motion.lipRound.force, COLORS.lipRound);
-    }
+    // Jaw: vertical, from the bottom lip. Down = opening.
+    arrowPair(g, cx, cy + bottom + 6, 0, 1, motion.jawOpen.velocity, motion.jawOpen.force, COLORS.jawOpen);
+    // Width: horizontal, from both corners. Outward = widening.
+    const midY = cy + (bottom - top) / 2;
+    arrowPair(g, cx + halfW + 6, midY, 1, 0, motion.lipWidth.velocity, motion.lipWidth.force, COLORS.lipWidth);
+    arrowPair(g, cx - halfW - 6, midY, -1, 0, motion.lipWidth.velocity, motion.lipWidth.force, COLORS.lipWidth);
+    // Round: diagonal, out from the ring. Outward = rounding/protruding.
+    const d = Math.SQRT1_2;
+    arrowPair(g, cx + ring * d, midY - ring * 0.8 * d, d, -d, motion.lipRound.velocity, motion.lipRound.force, COLORS.lipRound);
 
     this.drawTable(g, motion, W, H);
   }

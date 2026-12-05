@@ -159,7 +159,6 @@ export function renderShell(root: HTMLElement): void {
               <details class="puppet-menu">
                 <summary>Puppet</summary>
                 <div class="puppet-options">
-                  <label><input id="puppet" type="checkbox" checked /> Puppet output</label>
                   <label><input id="idle" type="checkbox" checked /> Idle motion</label>
                   <label title="Comic marks from the line's ! and ?">Emanata <select id="emanata"><option value="word">Last word</option><option value="sentence">Whole sentence</option><option value="off">Off</option></select></label>
                 </div>
@@ -248,7 +247,6 @@ export class PuppetView {
   readonly follower = new ControlFollower();
   readonly debugPuppet: DebugPuppet;
   readonly motion = new MotionTracker();
-  readonly puppetEl: HTMLInputElement;
   private mode: PuppetViewMode = 'tofu';
   private host: FaceHost | null = null;
   private tofu: Promise<VrmFace> | null = null;
@@ -260,7 +258,6 @@ export class PuppetView {
     this.renderer = new FaceRenderer(container);
     byId('resetView').addEventListener('click', () => this.host?.navigation?.reset());
     this.debugPuppet = new DebugPuppet(container);
-    this.puppetEl = byId('puppet');
     this.statusEl = byId('faceStatus');
     byId('view').addEventListener('change', (e) => void this.setMode((e.target as HTMLInputElement).value as PuppetViewMode));
     byId<HTMLInputElement>('idle').addEventListener('change', (e) => {
@@ -268,10 +265,6 @@ export class PuppetView {
       if (this.host) this.host.idleMotion = this.idle;
     });
     void this.setMode('tofu');
-  }
-
-  get puppetEnabled(): boolean {
-    return this.puppetEl.checked;
   }
 
   /** Which span the emanata cover, or null when they are off. */
@@ -331,7 +324,7 @@ export class PuppetView {
     const motion = this.motion.update(this.follower.controls, dtSeconds);
     if (this.mode === 'debug') {
       this.showStatus('');
-      this.debugPuppet.render(motion, this.puppetEnabled);
+      this.debugPuppet.render(motion);
     } else {
       this.host?.setControls(this.follower.controls);
       this.host?.setCues?.(cues);

@@ -195,7 +195,7 @@ export function mountMumble(root: HTMLElement, view: PuppetView, signal: AbortSi
     return { pitchHz: num('pitch'), msPerPhoneme: num('rate'), formantScale: num('scale') };
   }
 
-  function compile(sampleRate: number, puppet: boolean): RenderedUtterance {
+  function compile(sampleRate: number): RenderedUtterance {
     const character = characterVoice();
     const seed = Number(seedEl.value) || 0;
     const engine = engineEl.value as EngineId;
@@ -203,7 +203,7 @@ export function mountMumble(root: HTMLElement, view: PuppetView, signal: AbortSi
       const performance = length.render(sampleRate, (limit, fitOptions) => renderInstrument(textEl.value, {
         instrument: engine, pitchHz: num('instrumentPitch'), speed: num('instrumentSpeed'),
         expression: num('instrumentExpression'), brightness: num('instrumentBrightness'), seed, moodId: moodEl.value,
-      }, sampleRate, puppet, limit, fitOptions));
+      }, sampleRate, true, limit, fitOptions));
       const ranges = new Map(performance.notes.map(n => [n.srcStart, n.srcEnd]));
       const words = [...ranges].map(([start, end]) => ({ text: textEl.value.slice(start, end), start, end }));
       spoken = { kind: 'instrument', performance, words };
@@ -215,7 +215,7 @@ export function mountMumble(root: HTMLElement, view: PuppetView, signal: AbortSi
       character?.settings ?? baseVoice(), sampleRate,
       engine === 'trombone'
         ? { engine: 'trombone', trombone: character?.trombone ?? { brightness: num('brightness'), wah: num('wah'), transpose: num('transpose') } }
-        : { engine: 'formant', brassColor: character?.brassColor ?? num('brass') / 100 }, puppet, limit, fitOptions));
+        : { engine: 'formant', brassColor: character?.brassColor ?? num('brass') / 100 }, true, limit, fitOptions));
     const script = performance.script;
     spoken = { kind: 'script', script };
     renderWords(script.words.map(w => ({ text: w.text, sub: w.spelled })));

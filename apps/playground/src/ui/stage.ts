@@ -43,7 +43,7 @@ export interface StageOptions {
   /** The current line's fit to a maximum duration, if any, drawn on the monitor. */
   fit?: () => FitPlotData | null;
   /** Build the utterance from the page's current inputs, with any engine. */
-  compile: (sampleRate: number, puppet: boolean) => RenderedUtterance;
+  compile: (sampleRate: number) => RenderedUtterance;
   /** Called every frame with the playback time and active segment. */
   onFrame?: (time: number | null, segment: PerformanceSegment | null) => void;
   /** Extra fields for the window.__wahwah debug hook. */
@@ -71,7 +71,6 @@ export class Stage {
     });
     this.timeline = byId('timeline');
 
-    this.view.puppetEl.addEventListener('change', () => this.invalidate(), { signal });
     byId('play').addEventListener('click', () => void this.play(), { signal });
     this.stopButton = byId<HTMLButtonElement>('stop');
     this.stopButton.addEventListener('click', () => this.stop(), { signal });
@@ -114,15 +113,11 @@ export class Stage {
   prepare(): Prepared {
     if (this.prepared) return this.prepared;
     const sampleRate = this.player?.sampleRate ?? 48000;
-    const utterance = this.opts.compile(sampleRate, this.view.puppetEnabled);
+    const utterance = this.opts.compile(sampleRate);
     const performance = utterance.timeline;
     const audio = utterance.audio as Float32Array<ArrayBuffer>;
-    // Puppet disabled means the instruction generator does not run at all.
-    let track: FaceControlTrack | null = null;
-    if (this.view.puppetEnabled) {
-      track = utterance.track;
-      this.generatorRuns++;
-    }
+    const track: FaceControlTrack | null = utterance.track;
+    this.generatorRuns++;
     const p: Prepared = {
       engine: utterance.engine,
       performance,
@@ -176,8 +171,6 @@ export class Stage {
         ['jaw↔loudness r', r.jawLoudnessCorrelation.toFixed(2)],
         ['jaw lead', `${(r.jawLeadSeconds * 1000).toFixed(0)} ms`],
       );
-    } else {
-      rows.push(['puppet', 'off — generator not run']);
     }
     byId('diag').innerHTML = rows.map(([k, v]) => `<div class="row"><span>${k}</span><b>${v}</b></div>`).join('');
   }
@@ -367,7 +360,6 @@ export class Stage {
           time: player?.position() ?? null,
           controls: { ...this.view.follower.controls },
           level: player?.level() ?? 0,
-          puppetEnabled: this.view.puppetEnabled,
           generatorRuns: this.generatorRuns,
           playCount: this.playCount,
           report: this.prepared?.report ?? null,

@@ -52,8 +52,8 @@ export function mountKlattsch(root: HTMLElement, view: PuppetView, signal: Abort
     voiceHtml,
     lengthHtml,
     fit: () => length.fit,
-    compile: (sampleRate, puppet) => length.render(sampleRate, (limit, fitOptions) => renderPhonemes(phonemesEl.value, voiceSettings(), sampleRate,
-      { engine: 'formant', brassColor: Number(brassEl.value) / 100 }, puppet, limit, fitOptions)),
+    compile: (sampleRate) => length.render(sampleRate, (limit, fitOptions) => renderPhonemes(phonemesEl.value, voiceSettings(), sampleRate,
+      { engine: 'formant', brassColor: Number(brassEl.value) / 100 }, true, limit, fitOptions)),
   });
   const length = new LengthControls(signal, () => changed());
 
