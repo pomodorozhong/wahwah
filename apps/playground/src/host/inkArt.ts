@@ -1,6 +1,7 @@
 // Emanata traced from the user's reference drawing of a gumdrop-shaped head
 // in two panels, "Shock" and "Confusion": the head's outline, which places the
-// marks, and each panel's marks. (Tofu's matching faces are in
+// marks, and the Shock panel's mark, with a hand-drawn question mark in the
+// same pen for `?`. (Tofu's matching faces are in
 // scripts/tofu/cube-reactions.mjs.) Every stroke was traced over the drawing in its own
 // pixels (a 496 × 240 image) and is stored here in head units: x from the middle
 // of the head's feet, y up from the feet as negative, both divided by the
@@ -13,7 +14,6 @@ export type Stroke = Pt[];
 /** Where a panel's head stands in the reference: the middle of its feet, and the distance between them. */
 interface Panel { x: number; y: number; width: number }
 const SHOCK_PANEL: Panel = { x: 114.55, y: 171.75, width: 132.3 };
-const CONFUSION_PANEL: Panel = { x: 388.55, y: 167, width: 127.3 };
 
 const traced = (panel: Panel, pts: Pt[]): Stroke => pts.map(([x, y]) => [(x - panel.x) / panel.width, (y - panel.y) / panel.width]);
 
@@ -29,11 +29,81 @@ export const SHOCK_MARK: Stroke = traced(SHOCK_PANEL, [
   [146.7, 55], [153.2, 35.8], [158.5, 47], [165, 53.5], [172.5, 55], [186, 50.8], [178, 58.5], [176.3, 64], [179, 70.5], [188, 74], [199.4, 76.2], [188, 78], [183.5, 82], [181.7, 88], [183.6, 95],
 ]);
 
-/** The Confusion emanata: a cursive scribble at the head's upper left, drawn a little heavier. */
-export const CONFUSION_MARK: Stroke = traced(CONFUSION_PANEL, [
-  [327.7, 22.1], [311, 42], [296, 61.5], [297.7, 63.6], [303, 61.3], [316, 49], [328.5, 35.9], [330.4, 37.5], [320, 51], [310.8, 62], [313, 62.5], [327, 53], [340, 45.9], [341.5, 47.1], [331, 57], [323, 66.7], [326.2, 70.8], [335.4, 71], [341.5, 66.7],
-]);
-export const CONFUSION_MARK_WEIGHT = 6.5 / 5.5;
+/**
+ * The question mark for `?`: a slanted hook and dot, like quick handwriting,
+ * in the same pen as the Shock mark, at the head's upper left where the
+ * reference's Confusion scribble was. It is drawn in its own units (u across,
+ * v down, 1 = its height, 0 at the top middle), then slanted and placed.
+ */
+const SLANT = 0.18, HEIGHT = 0.38, TOP: Pt = [-0.36, -1.16];
+const placeGlyph = (pts: Pt[]): Stroke => pts.map(([u, v]): Pt => [TOP[0] + (u - (v - 0.5) * SLANT) * HEIGHT, TOP[1] + v * HEIGHT]);
+export const QUESTION_HOOK: Stroke = placeGlyph([[-0.27, 0.24], [-0.26, 0.1], [-0.16, 0.01], [0, -0.02], [0.16, 0.02], [0.27, 0.13], [0.26, 0.28], [0.15, 0.4], [0.04, 0.48], [0, 0.58], [0, 0.68]]);
+export const QUESTION_DOT: Pt = placeGlyph([[0, 0.86]])[0];
+/** How wide the question mark's dot is against its stroke. */
+export const QUESTION_DOT_WIDTH = 1.5;
+
+/**
+ * The marks for `!`, for Tofu's excited face: focus flashes, as in the user's
+ * second reference. Each flash is an arc on one circle around the middle of
+ * Tofu's whole silhouette, crossed by short lines that point at that middle.
+ * They are in the picture's own units, around its middle, which is where the
+ * silhouette's middle is: 1 is the resting head's size, the same across and
+ * down, so the circle stays round on screen. Angles are in degrees, 0 to the
+ * right and 90 up.
+ */
+export interface Flash {
+  /** Where the arc's middle sits, and how far around it reaches. */
+  degrees: number; span: number;
+  /** The arcs' distances from the middle: one arc, or several side by side. */
+  radii: number[];
+  /** Where the lines cross the arc, as fractions of its span from its middle. */
+  lines: number[];
+  /** How far each line reaches inside the innermost arc and outside the outermost. */
+  inside?: number; outside?: number;
+}
+
+export interface ExcitedMark { id: string; label: string; flashes: Flash[] }
+
+/** How far the flashes are turned from level, so they aren't stiff (positive is anticlockwise). */
+const TURN = 14;
+
+const polar = (r: number, degrees: number): Pt => {
+  const a = degrees * Math.PI / 180;
+  return [r * Math.cos(a), -r * Math.sin(a)];
+};
+
+/**
+ * A flash's strokes, drawn `amount` of the way out (0 to 1): its arcs reach
+ * out along the circle from their own middle, and its lines ride along and
+ * grow with them, so a flash comes and goes at its own place and keeps its
+ * curve, rather than shrinking to a speck.
+ */
+export function flashStrokes(f: Flash, amount: number): Stroke[] {
+  const span = f.span * amount, inner = Math.min(...f.radii), outer = Math.max(...f.radii);
+  const arcs = f.radii.map(r => Array.from({ length: 7 }, (_, i) => polar(r, f.degrees + span * (i / 6 - 0.5))));
+  const lines = f.lines.map(t => {
+    const at = f.degrees + span * t;
+    const reach = 0.5 + 0.5 * amount;
+    return [polar(inner - (f.inside ?? 0.1) * reach, at), polar((inner + outer) / 2, at), polar(outer + (f.outside ?? 0.15) * reach, at)];
+  });
+  return [...arcs, ...lines];
+}
+
+const pair = (degrees: number, flash: Omit<Flash, 'degrees'>): Flash[] => [{ ...flash, degrees: degrees + TURN }, { ...flash, degrees: 180 - degrees + TURN }];
+
+export const EXCITED_MARKS: readonly ExcitedMark[] = [
+  // An arc on each side of the head, each crossed by two lines.
+  { id: 'pair', label: 'Pair', flashes: pair(50, { span: 30, radii: [1], lines: [-0.28, 0.3] }) },
+  // Three shorter flashes spread around the top of the head.
+  { id: 'trio', label: 'Trio', flashes: [12, 80, 148].map(d => ({ degrees: d + TURN, span: 22, radii: [0.98], lines: [-0.25, 0.28] })) },
+  // A long arc on each side, crossed by three lines.
+  { id: 'long', label: 'Long', flashes: pair(42, { span: 52, radii: [1], lines: [-0.36, 0, 0.36] }) },
+  // Two arcs side by side on each side of the head, the lines crossing both.
+  { id: 'double', label: 'Double', flashes: pair(50, { span: 26, radii: [0.94, 1.1], lines: [-0.3, 0.3], inside: 0.1, outside: 0.14 }) },
+  // One big flash at the upper right, with longer lines.
+  { id: 'single', label: 'Single', flashes: [{ degrees: 44 + TURN, span: 42, radii: [1.04], lines: [-0.3, 0.3], inside: 0.14, outside: 0.22 }] },
+];
+export type ExcitedMarkId = (typeof EXCITED_MARKS)[number]['id'];
 
 /** A smooth curve through the points (Catmull-Rom), as a polyline. */
 export function smooth(pts: Stroke, steps = 8): Stroke {
@@ -50,14 +120,40 @@ export function smooth(pts: Stroke, steps = 8): Stroke {
   return out;
 }
 
-/** Stroke a polyline in solid black at one width, with round ends. */
-export function inkLine(g: CanvasRenderingContext2D, pts: Stroke, width: number): void {
+/** Tofu's outline ink, so the marks read as drawn with the same pen. */
+export const INK = '#211e25';
+
+/**
+ * Fill a polyline as one brush stroke: full `width` along its body, tapering
+ * to a fine point over the first and last `taper` of its length, like Tofu's
+ * brows. A stroke of even width reads as a marker; a tapered one reads as ink.
+ */
+export function brushLine(g: CanvasRenderingContext2D, pts: Stroke, width: number, taper = 0.22): void {
   if (pts.length < 2) return;
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  g.strokeStyle = '#000';
-  g.lineWidth = width;
+  const along = [0];
+  for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const total = along[along.length - 1] || 1;
+  const left: Pt[] = [], right: Pt[] = [];
+  pts.forEach(([x, y], i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1;
+    const t = along[i] / total;
+    const end = Math.min(1, t / taper, (1 - t) / taper);
+    const half = width / 2 * (0.12 + 0.88 * Math.sin(end * Math.PI / 2));
+    left.push([x - dy / d * half, y + dx / d * half]);
+    right.push([x + dy / d * half, y - dx / d * half]);
+  });
+  g.fillStyle = INK;
   g.beginPath();
-  pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  g.stroke();
+  [...left, ...right.reverse()].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.closePath();
+  g.fill();
+}
+
+/** A round dot of ink, `width` across, as at the foot of a question mark. */
+export function inkDot(g: CanvasRenderingContext2D, [x, y]: Pt, width: number): void {
+  g.fillStyle = INK;
+  g.beginPath();
+  g.ellipse(x, y, width / 2, width / 2 * 1.1, 0, 0, Math.PI * 2);
+  g.fill();
 }

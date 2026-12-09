@@ -5,8 +5,9 @@ import * as T from 'three';
 
 export const poses = ['aa', 'ih', 'ou', 'ee', 'oh', 'blink'];
 export const bodyChannels = ['drive', 'follow'];
-// `shock` and `confusion` swap the face for a reaction face; see cube-reactions.mjs.
-export const actingChannels = ['gazeLeft', 'gazeRight', 'gazeUp', 'gazeDown', 'browAccent', 'shock', 'confusion'];
+// The shapes the reaction faces mix reshape the face for a reaction; see cube-reactions.mjs.
+export const reactionChannels = ['shock', 'browUp', 'eyeWide', 'sparkle'];
+export const actingChannels = ['gazeLeft', 'gazeRight', 'gazeUp', 'gazeDown', 'browAccent', ...reactionChannels];
 // A standard VRM player can open the jaw using these vowel bindings. The
 // playground uses their weighted sum as a rotation about the actual hinge.
 export const jawWeights = { aa:1, ih:.50, ee:.16, ou:.39, oh:.76 };

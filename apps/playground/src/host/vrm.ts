@@ -4,37 +4,37 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMExpressionMorphTargetBind, VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
-import { NEUTRAL, type Cue, type CueKind, type FaceControls } from 'wahwah/performance';
+import { NEUTRAL, type Cue, type FaceControls } from 'wahwah/performance';
 import type { FaceHost } from './host';
 import { Blinker, controlsToVrmVisemes } from './mappings';
 import { FaceNavigation } from './faceNavigation';
 import { StudyMotion } from './studyMotion';
-import { Emanata, type EmanataLook } from './emanata';
+import { Emanata, PICTURE_HEADS, type EmanataLook } from './emanata';
+import type { ExcitedMarkId } from './inkArt';
+import { REACTION_FACES, REACTION_SHAPES, reactionFaceFor, type ReactionFaceId, type ReactionShape } from './reactionFaces';
 
 const TOFU_CAMERA = new THREE.Vector3(0.43, 0.31, 1).normalize();
 
-/** Tofu's reaction faces, after the user's reference drawing (scripts/tofu/cube-reactions.mjs). */
-type ReactionFace = 'shock' | 'confusion';
-const REACTION_FACES = ['shock', 'confusion'] as const;
-const reactionFace = (kind: CueKind | null): ReactionFace | null => kind === 'question' ? 'confusion' : kind ? 'shock' : null;
-/** How long a reaction face takes to morph in, and to morph back out. */
-const REACTION_IN_SECONDS = 0.18;
-const REACTION_OUT_SECONDS = 0.3;
-const smoothstep = (t: number) => t * t * (3 - 2 * t);
+const FACE_IDS = Object.keys(REACTION_FACES) as ReactionFaceId[];
+/** Eased with zero speed and zero acceleration at both ends, so a face never jolts as it starts or stops. */
+const smootherstep = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
+/** The head follows a reaction face on a spring: it moves off softly and settles with a slight overshoot. */
+const HEAD_SPRING_HZ = 3.4;
+const HEAD_SPRING_DAMPING = 0.75;
+/** How far the emanata reach above the resting head, as a share of its height. */
+const EMANATA_HEADROOM = 0.3;
 
 /**
- * The mouth during a reaction, still moving with the voice: opened into a
- * round O for Shock, and barely opening under the wavy line for Confusion.
- * `amount` is each face's eased weight, so the mouth blends in with the face.
+ * The mouth during a reaction, still moving with the voice: each face's own
+ * mouth, blended in by `amount`, the face's eased weight.
  */
-function reactionMouth(c: FaceControls, amount: Record<ReactionFace, number>): FaceControls {
-  const shock = amount.shock, calm = 1 - 0.7 * amount.confusion;
-  return {
-    ...c,
-    jawOpen: (c.jawOpen + shock * (0.6 - 0.6 * c.jawOpen)) * calm,
-    lipRound: c.lipRound + shock * Math.max(0, 0.8 - c.lipRound),
-    lipWidth: c.lipWidth * (1 - 0.7 * shock),
-  };
+function reactionMouth(c: FaceControls, amount: Record<ReactionFaceId, number>): FaceControls {
+  let out = c;
+  for (const id of FACE_IDS) {
+    const k = REACTION_FACES[id].mouth(c), a = amount[id];
+    out = { jawOpen: out.jawOpen + a * (k.jawOpen - out.jawOpen), lipRound: out.lipRound + a * (k.lipRound - out.lipRound), lipWidth: out.lipWidth + a * (k.lipWidth - out.lipWidth) };
+  }
+  return out;
 }
 
 export class VrmFace implements FaceHost {
@@ -60,12 +60,16 @@ export class VrmFace implements FaceHost {
   private readonly jawAngles = new Map<string, number>();
   private readonly extent = new THREE.Vector3();
   private poseClock = 0;
-  /** The cube is taller than the gumdrop the marks were drawn around, with square shoulders. */
-  private readonly emanata = new Emanata(512, { height: 1.1, spread: 1.15 });
+  /** The cube is taller than the gumdrop the marks were drawn around, with square shoulders the marks must clear. */
+  private readonly emanata = new Emanata(1024, { height: 1.25, spread: 1.45 });
   /** How far each reaction face has morphed in, linear and eased. */
-  private readonly reactionProgress: Record<ReactionFace, number> = { shock: 0, confusion: 0 };
-  private readonly reactionAmount: Record<ReactionFace, number> = { shock: 0, confusion: 0 };
-  /** The emanata picture's width: twice the resting cube, so the head fills about its middle half. */
+  private readonly reactionProgress: Record<ReactionFaceId, number> = { excited: 0, curious: 0, shock: 0 };
+  private readonly reactionAmount: Record<ReactionFaceId, number> = { excited: 0, curious: 0, shock: 0 };
+  /** The head's lean, turn and roll, and how fast each is changing, following the reaction face. */
+  private readonly head = new THREE.Vector3();
+  private readonly headSpeed = new THREE.Vector3();
+  private readonly headGoal = new THREE.Vector3();
+  /** The emanata picture's width: PICTURE_HEADS resting cubes, so the head fills its middle third. */
   private emanataSize = 1;
   private readonly headBox = new THREE.Box3();
   private readonly headCenter = new THREE.Vector3();
@@ -119,15 +123,18 @@ export class VrmFace implements FaceHost {
       // Place the shadow under the resting cube, then frame its full
       // range of speaking poses and delayed weight shifts.
       const frame = gltf.scene.userData.tofuFrame;
+      const restHeight = this.extent.y;
       if (frame) {
         bounds.min.fromArray(frame.min);
         bounds.max.fromArray(frame.max);
-        bounds.getSize(this.extent);
-        bounds.getCenter(this.focus);
       }
+      // Leave room above the head for the emanata, so a wide stage doesn't cut them off.
+      bounds.max.y += EMANATA_HEADROOM * restHeight;
+      bounds.getSize(this.extent);
+      bounds.getCenter(this.focus);
       this.frame(this.focus);
       const rest = new THREE.Box3().setFromObject(vrm.scene, true);
-      this.emanataSize = 2 * Math.max(rest.max.x - rest.min.x, rest.max.y - rest.min.y);
+      this.emanataSize = PICTURE_HEADS * Math.max(rest.max.x - rest.min.x, rest.max.y - rest.min.y);
       this.status = '';
     } catch (e) {
       if (id === this.loadId) this.status = `Could not load ${label}: ${(e as Error).message}`;
@@ -148,6 +155,14 @@ export class VrmFace implements FaceHost {
 
   set emanataLook(look: EmanataLook) {
     this.emanata.look = look;
+  }
+
+  get excitedMark(): ExcitedMarkId {
+    return this.emanata.excitedMark;
+  }
+
+  set excitedMark(id: ExcitedMarkId) {
+    this.emanata.excitedMark = id;
   }
 
   /** The mandible travels on its hinge arc, so remove the embedded vowel
@@ -184,13 +199,21 @@ export class VrmFace implements FaceHost {
     this.elapsed += dtSeconds;
     // The reaction face follows the emanata on screen, morphing in and out
     // with an ease rather than switching; it holds the blink and brow lift.
-    const face = reactionFace(this.emanata.reaction);
-    for (const name of REACTION_FACES) {
-      const seconds = face === name ? REACTION_IN_SECONDS : -REACTION_OUT_SECONDS;
-      this.reactionProgress[name] = Math.min(1, Math.max(0, this.reactionProgress[name] + dtSeconds / seconds));
-      this.reactionAmount[name] = smoothstep(this.reactionProgress[name]);
+    const face = reactionFaceFor(this.emanata.reaction);
+    const shapes = Object.fromEntries(REACTION_SHAPES.map(name => [name, 0])) as Record<ReactionShape, number>;
+    let reacting = 0, gazeAmount = 0, gazeX = 0, gazeY = 0;
+    this.headGoal.set(0, 0, 0);
+    for (const id of FACE_IDS) {
+      const recipe = REACTION_FACES[id], [inSeconds, outSeconds] = recipe.seconds;
+      const seconds = face === id ? inSeconds : -outSeconds;
+      this.reactionProgress[id] = Math.min(1, Math.max(0, this.reactionProgress[id] + dtSeconds / seconds));
+      const a = this.reactionAmount[id] = smootherstep(this.reactionProgress[id]);
+      reacting = Math.max(reacting, a);
+      for (const name of REACTION_SHAPES) shapes[name] += a * (recipe.shapes[name] ?? 0);
+      if (recipe.gaze) [gazeAmount, gazeX, gazeY] = [gazeAmount + a, gazeX + a * recipe.gaze[0], gazeY + a * recipe.gaze[1]];
+      this.headGoal.x += a * (recipe.lean ?? 0);
+      this.headGoal.y += a * (recipe.turn ?? 0);
     }
-    const reacting = Math.max(this.reactionAmount.shock, this.reactionAmount.confusion);
     const blink = this.idleMotion ? this.blinker.update(dtSeconds) * (1 - reacting) : 0;
     const breath = this.idleMotion ? .05 * (1 - Math.cos(this.elapsed * 2)) : 0;
     this.body?.update(this.controls, dtSeconds, breath);
@@ -204,7 +227,8 @@ export class VrmFace implements FaceHost {
         expressions?.setValue('drive', this.body.drive);
         expressions?.setValue('follow', this.body.follow);
         // Ease gaze back to the authored crease during a blink.
-        const x = this.body.gazeX * (1-blink), y = this.body.gazeY * (1-blink);
+        // A reaction's glance takes over the eyes as it comes in.
+        const x = (this.body.gazeX * (1 - gazeAmount) + gazeX) * (1-blink), y = (this.body.gazeY * (1 - gazeAmount) + gazeY) * (1-blink);
         expressions?.setValue('gazeLeft', Math.max(0, -x));
         expressions?.setValue('gazeRight', Math.max(0, x));
         expressions?.setValue('gazeDown', Math.max(0, -y));
@@ -215,8 +239,9 @@ export class VrmFace implements FaceHost {
     }
     const neck = this.vrm.humanoid.getNormalizedBoneNode('neck');
     this.vrm.expressionManager?.setValue('blink', blink);
-    for (const name of REACTION_FACES) this.vrm.expressionManager?.setValue(name, this.reactionAmount[name]);
-    neck?.rotation.set(0, 0, 0);
+    for (const name of REACTION_SHAPES) this.vrm.expressionManager?.setValue(name, Math.min(1, shapes[name]));
+    this.followHead(dtSeconds);
+    neck?.rotation.set(this.head.x, this.head.y, this.head.z);
     this.vrm.update(dtSeconds);
     // The cube leans and squashes through morph shapes, not bones, so follow the
     // centre of its deformed shape, measured only when a new drawing is made.
@@ -225,6 +250,17 @@ export class VrmFace implements FaceHost {
       center: this.headBox.setFromObject(vrm.scene, true).getCenter(this.headCenter),
       size: this.emanataSize,
     }));
+  }
+
+  /** Move the head toward its goal on a damped spring, in small steps so a long frame stays stable. */
+  private followHead(dtSeconds: number): void {
+    const w = 2 * Math.PI * HEAD_SPRING_HZ;
+    for (let left = Math.min(dtSeconds, 0.1); left > 1e-6; left -= 1 / 240) {
+      const dt = Math.min(left, 1 / 240);
+      const pull = this.headGoal.clone().sub(this.head).multiplyScalar(w * w).addScaledVector(this.headSpeed, -2 * HEAD_SPRING_DAMPING * w);
+      this.headSpeed.addScaledVector(pull, dt);
+      this.head.addScaledVector(this.headSpeed, dt);
+    }
   }
 
   resize(w: number, h: number): void {

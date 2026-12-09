@@ -1,8 +1,9 @@
 // Emanata: the comic marks around a head that show a reaction, drawn from the
 // performance's timed cues. They are the marks traced from the user's reference
-// drawing (see inkArt.ts): a three-spike shock mark at the head's upper right
-// for `!`, a cursive confusion scribble at its upper left for `?`, both for `?!`,
-// in solid black.
+// drawing (see inkArt.ts): a mark of excitement around the head's upper right
+// for `!`, a hand-drawn question mark at its upper left for `?`, and for `?!`
+// the question mark with a three-spike shock mark at the upper right,
+// as tapered brush strokes in Tofu's outline ink, a little finer than the outline.
 // Drawings are swapped "on twos" (a new drawing every 2 frames at 24 fps) and
 // held in between, with a slight jitter so each new drawing boils like ink.
 // Like the brows, a reaction eases in and out, but in held drawings: it pops in
@@ -11,7 +12,7 @@
 
 import * as THREE from 'three';
 import { type Cue, type CueKind } from 'wahwah/performance';
-import { CONFUSION_MARK, CONFUSION_MARK_WEIGHT, HEAD_HEIGHT, SHOCK_MARK, inkLine, smooth, type Pt, type Stroke } from './inkArt';
+import { EXCITED_MARKS, HEAD, HEAD_HEIGHT, QUESTION_DOT, QUESTION_DOT_WIDTH, QUESTION_HOOK, SHOCK_MARK, brushLine, flashStrokes, inkDot, smooth, type ExcitedMarkId, type Pt, type Stroke } from './inkArt';
 
 /** A new drawing every 2 frames at 24 fps. */
 export const ON_TWOS_SECONDS = 2 / 24;
@@ -33,16 +34,19 @@ function jitter(seed: number): () => number {
 }
 
 /**
- * How thick the marks are drawn, as a fraction of the picture. Regular is the
- * reference drawing's own stroke.
+ * How thick the marks are drawn at their widest, as a fraction of the
+ * picture. Regular is a little finer than Tofu's outline, so the marks read
+ * as accents and not as part of the body.
  */
 export const EMANATA_LOOKS = [
-  { id: 'hairline', label: 'Hairline', width: 0.009 },
-  { id: 'thin', label: 'Thin', width: 0.015 },
-  { id: 'regular', label: 'Regular', width: 0.021 },
-  { id: 'bold', label: 'Bold', width: 0.03 },
-  { id: 'heavy', label: 'Heavy', width: 0.042 },
+  { id: 'hairline', label: 'Hairline', width: 0.004 },
+  { id: 'thin', label: 'Thin', width: 0.006 },
+  { id: 'regular', label: 'Regular', width: 0.008 },
+  { id: 'bold', label: 'Bold', width: 0.011 },
+  { id: 'heavy', label: 'Heavy', width: 0.015 },
 ] as const;
+/** How many head widths the picture spans, so the marks above the head always fit. */
+export const PICTURE_HEADS = 3;
 export type EmanataLook = (typeof EMANATA_LOOKS)[number]['id'];
 
 type Rand = () => number;
@@ -56,28 +60,70 @@ export interface HeadShape { height: number; spread: number }
 /** The head in the reference drawing. */
 export const REFERENCE_HEAD: HeadShape = { height: HEAD_HEIGHT, spread: 1 };
 
-/** The mark scaled about its own middle by `scale`, each point nudged by up to `boil` head units. */
-function place(mark: Stroke, scale: number, boil: number, r: Rand): Stroke {
-  const mid = mark.reduce<Pt>((m, p) => [m[0] + p[0] / mark.length, m[1] + p[1] / mark.length], [0, 0]);
-  return mark.map(([x, y]) => [mid[0] + (x - mid[0]) * scale + r() * boil, mid[1] + (y - mid[1]) * scale + r() * boil]);
+/** The point of `mark` nearest the head's outline: where it seems to spring from. */
+function root(mark: Stroke): Pt {
+  const gap = (p: Pt) => Math.min(...HEAD.map(h => Math.hypot(h[0] - p[0], h[1] - p[1])));
+  return mark.reduce((best, p) => gap(p) < gap(best) ? p : best);
+}
+
+/**
+ * A mark's strokes, shrunk toward the head by `size`: on the cube the
+ * reference's Shock mark crowds the stage and outweighs the face. The
+ * question mark is drawn at its size already.
+ */
+interface Mark { strokes: Stroke[]; root: Pt; size: number }
+const SHOCK: Mark = { strokes: [SHOCK_MARK], root: root(SHOCK_MARK), size: 0.8 };
+/** The question mark's hook, then its dot as a stroke of one point, so both boil and scale together. */
+const QUESTION: Mark = { strokes: [QUESTION_HOOK, [QUESTION_DOT]], root: QUESTION_DOT, size: 1 };
+
+/**
+ * The mark's strokes scaled toward its root by `size`, then about the mark's
+ * middle by `scale`, each point nudged by up to `boil` head units.
+ */
+function place(mark: Mark, scale: number, boil: number, r: Rand): Stroke[] {
+  const [rx, ry] = mark.root;
+  const sized = mark.strokes.map(s => s.map(([x, y]): Pt => [rx + (x - rx) * mark.size, ry + (y - ry) * mark.size]));
+  const all = sized.flat();
+  const mid = all.reduce<Pt>((m, p) => [m[0] + p[0] / all.length, m[1] + p[1] / all.length], [0, 0]);
+  return sized.map(s => s.map(([x, y]): Pt => [mid[0] + (x - mid[0]) * scale + r() * boil, mid[1] + (y - mid[1]) * scale + r() * boil]));
 }
 
 /**
  * Draw one emanata picture into a square of `size` pixels, centred on the head.
- * The head fills about the middle half; the marks sit around its top. `grow`
+ * The head fills the middle third; the marks sit around its top. `grow`
  * (0 to 1) shrinks each mark about its own middle, for the pop-in and pop-out.
  */
-export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'regular', head: HeadShape = REFERENCE_HEAD): void {
+export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'regular', head: HeadShape = REFERENCE_HEAD, excited: ExcitedMarkId = 'pair'): void {
   g.clearRect(0, 0, size, size);
   const r = jitter(drawing + 1);
-  // Head units to pixels: the head is half the picture wide, its middle at the picture's middle.
-  const unit = size / 2;
+  // Head units to pixels: the head is a third of the picture wide, its middle at the picture's middle.
+  const unit = size / PICTURE_HEADS;
   const toPicture = (pts: Stroke) => pts.map(([x, y]) => [size / 2 + x * head.spread * unit, size / 2 + (y + HEAD_HEIGHT - head.height / 2) * unit] as Pt);
   const width = size * (EMANATA_LOOKS.find(l => l.id === look) ?? EMANATA_LOOKS[2]).width * (0.6 + 0.4 * grow);
   const scale = grow * (0.85 + 0.15 * strength);
-  if (kind !== 'question') inkLine(g, smooth(toPicture(place(SHOCK_MARK, scale, 0.012, r))), width);
-  if (kind !== 'exclaim') inkLine(g, smooth(toPicture(place(CONFUSION_MARK, scale, 0.012, r))), width * CONFUSION_MARK_WEIGHT);
+  if (kind === 'interrobang') brushLine(g, smooth(toPicture(place(SHOCK, scale, 0.006, r)[0])), width);
+  if (kind === 'exclaim') {
+    const mark = EXCITED_MARKS.find(m => m.id === excited) ?? EXCITED_MARKS[0];
+    // Around the picture's middle, which is the middle of the whole silhouette.
+    const aroundMiddle = (pts: Stroke) => pts.map(([x, y]): Pt => [size / 2 + (x + r() * 0.006) * unit, size / 2 + (y + r() * 0.006) * unit]);
+    // A flash drawn out only a little reads as a speck, so it starts well
+    // drawn out and is gone before it would get that small.
+    if (scale >= FLASH_LEAST) {
+      const amount = Math.min(1, 0.45 + 0.6 * scale);
+      for (const flash of mark.flashes) {
+        for (const stroke of flashStrokes(flash, amount)) brushLine(g, smooth(aroundMiddle(stroke)), width);
+      }
+    }
+  }
+  if (kind !== 'exclaim') {
+    const [hook, dot] = place(QUESTION, scale, 0.006, r);
+    brushLine(g, smooth(toPicture(hook)), width, 0.18);
+    inkDot(g, toPicture(dot)[0], width * QUESTION_DOT_WIDTH);
+  }
 }
+
+/** Below this pop size a flash isn't drawn; see drawEmanata. */
+const FLASH_LEAST = 0.3;
 
 const cueKey = (cue: Cue) => `${cue.kind}|${cue.strength}|${cue.srcEnd}`;
 
@@ -100,8 +146,10 @@ export class Emanata {
   private drawing = 0;
   /** How the marks are drawn; a change shows from the next drawing. */
   look: EmanataLook = 'regular';
+  /** Which mark `!` draws; a change shows from the next drawing. */
+  excitedMark: ExcitedMarkId = 'pair';
 
-  constructor(private readonly pixels = 512, private readonly head: HeadShape = REFERENCE_HEAD) {
+  constructor(private readonly pixels = 1024, private readonly head: HeadShape = REFERENCE_HEAD) {
     this.sprite.renderOrder = 10;
     this.sprite.visible = false;
   }
@@ -144,7 +192,7 @@ export class Emanata {
     this.sprite.scale.set(size, size, 1);
     this.drawing++;
     const picture = this.picture ??= this.makePicture();
-    drawEmanata(picture.canvas.getContext('2d')!, this.pixels, now.cue.kind, now.cue.strength, this.drawing, grow, this.look, this.head);
+    drawEmanata(picture.canvas.getContext('2d')!, this.pixels, now.cue.kind, now.cue.strength, this.drawing, grow, this.look, this.head, this.excitedMark);
     picture.texture.needsUpdate = true;
     this.sprite.visible = true;
   }

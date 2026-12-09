@@ -6,6 +6,7 @@ import type * as THREE from 'three';
 import { type Cue, type FaceControls } from 'wahwah/performance';
 import type { FaceNavigation } from './faceNavigation';
 import type { EmanataLook } from './emanata';
+import type { ExcitedMarkId } from './inkArt';
 
 export interface FaceHost {
   readonly scene: THREE.Scene;
@@ -21,6 +22,8 @@ export interface FaceHost {
   setCues?(cues: readonly Cue[]): void;
   /** How a host that draws emanata draws them. */
   emanataLook?: EmanataLook;
+  /** Which mark a host that draws emanata draws for a `!`. */
+  excitedMark?: ExcitedMarkId;
   /** Advance cosmetic motion and physics. */
   update(dtSeconds: number): void;
   /** Fit the camera to a viewport in CSS pixels. */
