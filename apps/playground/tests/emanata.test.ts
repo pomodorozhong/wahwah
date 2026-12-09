@@ -63,7 +63,7 @@ describe('question mark', () => {
   it('draws inside the picture, around a head shaped like Tofu', () => {
     const points: number[][] = [];
     const recorder = new Proxy({}, { get: (_, key) => key === 'moveTo' || key === 'lineTo' || key === 'ellipse' ? (x: number, y: number) => points.push([x, y]) : () => {} });
-    drawEmanata(recorder as CanvasRenderingContext2D, 100, 'question', 1, 1, 1, 'regular', { height: 1.25, spread: 1.45 });
+    drawEmanata(recorder as CanvasRenderingContext2D, 100, 'question', 1, 1, 1, { height: 1.25, spread: 1.45 });
     expect(points.length).toBeGreaterThan(2);
     for (const [x, y] of points) {
       expect(x).toBeGreaterThan(0);
@@ -78,7 +78,7 @@ describe('excited mark', () => {
     for (const grow of [1, 1.3]) {
       const points: number[][] = [];
       const recorder = new Proxy({}, { get: (_, key) => key === 'moveTo' || key === 'lineTo' ? (x: number, y: number) => points.push([x, y]) : () => {} });
-      drawEmanata(recorder as CanvasRenderingContext2D, 100, 'exclaim', 1, 1, grow, 'regular', { height: 1.25, spread: 1.45 });
+      drawEmanata(recorder as CanvasRenderingContext2D, 100, 'exclaim', 1, 1, grow, { height: 1.25, spread: 1.45 });
       expect(points.length).toBeGreaterThan(5 * 3);
       for (const [x, y] of points) {
         expect(x).toBeGreaterThan(0);

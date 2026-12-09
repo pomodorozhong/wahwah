@@ -43,19 +43,12 @@ function jitter(seed: number): () => number {
 
 /**
  * How thick the marks are drawn at their widest, as a fraction of the
- * picture. Regular is a little finer than Tofu's outline, so the marks read
- * as accents and not as part of the body.
+ * picture: a little finer than Tofu's outline, so the marks read as accents
+ * and not as part of the body.
  */
-export const EMANATA_LOOKS = [
-  { id: 'hairline', label: 'Hairline', width: 0.004 },
-  { id: 'thin', label: 'Thin', width: 0.006 },
-  { id: 'regular', label: 'Regular', width: 0.008 },
-  { id: 'bold', label: 'Bold', width: 0.011 },
-  { id: 'heavy', label: 'Heavy', width: 0.015 },
-] as const;
+const MARK_WIDTH = 0.008;
 /** How many head widths the picture spans, so the marks above the head always fit. */
 export const PICTURE_HEADS = 3;
-export type EmanataLook = (typeof EMANATA_LOOKS)[number]['id'];
 
 type Rand = () => number;
 
@@ -101,13 +94,13 @@ function place(mark: Mark, scale: number, boil: number, r: Rand): Stroke[] {
  * The head fills the middle third; the marks sit around its top. `grow`
  * (0 to 1) shrinks each mark about its own middle, for the pop-in and pop-out.
  */
-export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'regular', head: HeadShape = REFERENCE_HEAD): void {
+export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, head: HeadShape = REFERENCE_HEAD): void {
   g.clearRect(0, 0, size, size);
   const r = jitter(drawing + 1);
   // Head units to pixels: the head is a third of the picture wide, its middle at the picture's middle.
   const unit = size / PICTURE_HEADS;
   const toPicture = (pts: Stroke) => pts.map(([x, y]) => [size / 2 + x * head.spread * unit, size / 2 + (y + HEAD_HEIGHT - head.height / 2) * unit] as Pt);
-  const width = size * (EMANATA_LOOKS.find(l => l.id === look) ?? EMANATA_LOOKS[2]).width * (0.6 + 0.4 * grow);
+  const width = size * MARK_WIDTH * (0.6 + 0.4 * grow);
   const scale = grow * (0.85 + 0.15 * strength);
   if (kind === 'interrobang') brushLine(g, smooth(toPicture(place(SHOCK, scale, 0.006, r)[0])), width);
   if (kind === 'exclaim') {
@@ -150,8 +143,6 @@ export class Emanata {
   private shown: { cue: Cue; age: number; step: number; out: number } | null = null;
   private clock = 0;
   private drawing = 0;
-  /** How the marks are drawn; a change shows from the next drawing. */
-  look: EmanataLook = 'regular';
 
   constructor(private readonly pixels = 1024, private readonly head: HeadShape = REFERENCE_HEAD) {
     this.sprite.renderOrder = 10;
@@ -197,7 +188,7 @@ export class Emanata {
     this.sprite.scale.set(size, size, 1);
     this.drawing++;
     const picture = this.picture ??= this.makePicture();
-    drawEmanata(picture.canvas.getContext('2d')!, this.pixels, now.cue.kind, now.cue.strength, this.drawing, grow, this.look, this.head);
+    drawEmanata(picture.canvas.getContext('2d')!, this.pixels, now.cue.kind, now.cue.strength, this.drawing, grow, this.head);
     picture.texture.needsUpdate = true;
     this.sprite.visible = true;
   }
