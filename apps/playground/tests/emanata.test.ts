@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Cue } from 'wahwah/performance';
 import { Emanata, MIN_HOLD_SECONDS, ON_TWOS_SECONDS, drawEmanata } from '../src/host/emanata';
-import { EXCITED_MARKS } from '../src/host/inkArt';
 
 const cue = (srcEnd: number): Cue => ({
   kind: 'exclaim', strength: 1 / 3, wordStartSeconds: 0, sentenceStartSeconds: 0, endSeconds: 0.2, srcStart: 0, wordSrcStart: 0, srcEnd,
@@ -74,13 +73,13 @@ describe('question mark', () => {
   });
 });
 
-describe('excited marks', () => {
-  it('each draws inside the picture, around a head shaped like Tofu', () => {
-    for (const mark of EXCITED_MARKS) {
+describe('excited mark', () => {
+  it('draws its five lines inside the picture, around a head shaped like Tofu, even at the pop-in\'s overshoot', () => {
+    for (const grow of [1, 1.3]) {
       const points: number[][] = [];
       const recorder = new Proxy({}, { get: (_, key) => key === 'moveTo' || key === 'lineTo' ? (x: number, y: number) => points.push([x, y]) : () => {} });
-      drawEmanata(recorder as CanvasRenderingContext2D, 100, 'exclaim', 1, 1, 1, 'regular', { height: 1.25, spread: 1.45 }, mark.id);
-      expect(points.length).toBeGreaterThan(mark.flashes.length * 3);
+      drawEmanata(recorder as CanvasRenderingContext2D, 100, 'exclaim', 1, 1, grow, 'regular', { height: 1.25, spread: 1.45 });
+      expect(points.length).toBeGreaterThan(5 * 3);
       for (const [x, y] of points) {
         expect(x).toBeGreaterThan(0);
         expect(x).toBeLessThan(100);

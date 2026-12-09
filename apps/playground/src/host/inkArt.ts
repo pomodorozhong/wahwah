@@ -43,29 +43,14 @@ export const QUESTION_DOT: Pt = placeGlyph([[0, 0.86]])[0];
 export const QUESTION_DOT_WIDTH = 1.5;
 
 /**
- * The marks for `!`, for Tofu's excited face: focus flashes, as in the user's
- * second reference. Each flash is an arc on one circle around the middle of
- * Tofu's whole silhouette, crossed by short lines that point at that middle.
- * They are in the picture's own units, around its middle, which is where the
- * silhouette's middle is: 1 is the resting head's size, the same across and
- * down, so the circle stays round on screen. Angles are in degrees, 0 to the
- * right and 90 up.
+ * The mark for `!`, for Tofu's excited face: surprise lines, five short
+ * strokes spread evenly over the top of Tofu's whole silhouette, like a
+ * crown, each pointing at its middle. They are in the picture's own units,
+ * around its middle, which is where the silhouette's middle is: 1 is the
+ * resting head's size, the same across and down, so the lines keep their
+ * spacing on screen. Angles are in degrees, 0 to the right and 90 up.
  */
-export interface Flash {
-  /** Where the arc's middle sits, and how far around it reaches. */
-  degrees: number; span: number;
-  /** The arcs' distances from the middle: one arc, or several side by side. */
-  radii: number[];
-  /** Where the lines cross the arc, as fractions of its span from its middle. */
-  lines: number[];
-  /** How far each line reaches inside the innermost arc and outside the outermost. */
-  inside?: number; outside?: number;
-}
-
-export interface ExcitedMark { id: string; label: string; flashes: Flash[] }
-
-/** How far the flashes are turned from level, so they aren't stiff (positive is anticlockwise). */
-const TURN = 14;
+const CROWN = { degrees: 90, span: 120, radius: 1, lines: 5, inside: 0.08, outside: 0.11 };
 
 const polar = (r: number, degrees: number): Pt => {
   const a = degrees * Math.PI / 180;
@@ -73,37 +58,19 @@ const polar = (r: number, degrees: number): Pt => {
 };
 
 /**
- * A flash's strokes, drawn `amount` of the way out (0 to 1): its arcs reach
- * out along the circle from their own middle, and its lines ride along and
- * grow with them, so a flash comes and goes at its own place and keeps its
- * curve, rather than shrinking to a speck.
+ * The crown's lines, drawn `amount` of the way out (0 to 1): they gather
+ * toward the top and shorten as `amount` falls, and spread and lengthen as it
+ * grows, so the crown comes and goes at its own place rather than shrinking
+ * to a speck.
  */
-export function flashStrokes(f: Flash, amount: number): Stroke[] {
-  const span = f.span * amount, inner = Math.min(...f.radii), outer = Math.max(...f.radii);
-  const arcs = f.radii.map(r => Array.from({ length: 7 }, (_, i) => polar(r, f.degrees + span * (i / 6 - 0.5))));
-  const lines = f.lines.map(t => {
-    const at = f.degrees + span * t;
-    const reach = 0.5 + 0.5 * amount;
-    return [polar(inner - (f.inside ?? 0.1) * reach, at), polar((inner + outer) / 2, at), polar(outer + (f.outside ?? 0.15) * reach, at)];
+export function crownStrokes(amount: number): Stroke[] {
+  const { degrees, span, radius, lines, inside, outside } = CROWN;
+  const reach = 0.5 + 0.5 * amount;
+  return Array.from({ length: lines }, (_, i) => {
+    const at = degrees + span * amount * (i / (lines - 1) - 0.5);
+    return [polar(radius - inside * reach, at), polar(radius, at), polar(radius + outside * reach, at)];
   });
-  return [...arcs, ...lines];
 }
-
-const pair = (degrees: number, flash: Omit<Flash, 'degrees'>): Flash[] => [{ ...flash, degrees: degrees + TURN }, { ...flash, degrees: 180 - degrees + TURN }];
-
-export const EXCITED_MARKS: readonly ExcitedMark[] = [
-  // An arc on each side of the head, each crossed by two lines.
-  { id: 'pair', label: 'Pair', flashes: pair(50, { span: 30, radii: [1], lines: [-0.28, 0.3] }) },
-  // Three shorter flashes spread around the top of the head.
-  { id: 'trio', label: 'Trio', flashes: [12, 80, 148].map(d => ({ degrees: d + TURN, span: 22, radii: [0.98], lines: [-0.25, 0.28] })) },
-  // A long arc on each side, crossed by three lines.
-  { id: 'long', label: 'Long', flashes: pair(42, { span: 52, radii: [1], lines: [-0.36, 0, 0.36] }) },
-  // Two arcs side by side on each side of the head, the lines crossing both.
-  { id: 'double', label: 'Double', flashes: pair(50, { span: 26, radii: [0.94, 1.1], lines: [-0.3, 0.3], inside: 0.1, outside: 0.14 }) },
-  // One big flash at the upper right, with longer lines.
-  { id: 'single', label: 'Single', flashes: [{ degrees: 44 + TURN, span: 42, radii: [1.04], lines: [-0.3, 0.3], inside: 0.14, outside: 0.22 }] },
-];
-export type ExcitedMarkId = (typeof EXCITED_MARKS)[number]['id'];
 
 /** A smooth curve through the points (Catmull-Rom), as a polyline. */
 export function smooth(pts: Stroke, steps = 8): Stroke {

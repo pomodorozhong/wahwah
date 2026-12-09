@@ -10,7 +10,6 @@ import { Blinker, controlsToVrmVisemes } from './mappings';
 import { FaceNavigation } from './faceNavigation';
 import { StudyMotion } from './studyMotion';
 import { Emanata, PICTURE_HEADS, type EmanataLook } from './emanata';
-import type { ExcitedMarkId } from './inkArt';
 import { REACTION_FACES, REACTION_SHAPES, reactionFaceFor, type ReactionFaceId, type ReactionShape } from './reactionFaces';
 
 const TOFU_CAMERA = new THREE.Vector3(0.43, 0.31, 1).normalize();
@@ -21,6 +20,13 @@ const smootherstep = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
 /** The head follows a reaction face on a spring: it moves off softly and settles with a slight overshoot. */
 const HEAD_SPRING_HZ = 3.4;
 const HEAD_SPRING_DAMPING = 0.75;
+/**
+ * The body stretches on a loose spring, like jelly: it shoots up tall, holds
+ * there for STRETCH_HOLD_SECONDS, then is let go and wobbles back to rest.
+ */
+const STRETCH_SPRING_HZ = 3;
+const STRETCH_SPRING_DAMPING = 0.35;
+const STRETCH_HOLD_SECONDS = 0.25;
 /** How far the emanata reach above the resting head, as a share of its height. */
 const EMANATA_HEADROOM = 0.3;
 
@@ -28,10 +34,10 @@ const EMANATA_HEADROOM = 0.3;
  * The mouth during a reaction, still moving with the voice: each face's own
  * mouth, blended in by `amount`, the face's eased weight.
  */
-function reactionMouth(c: FaceControls, amount: Record<ReactionFaceId, number>): FaceControls {
+function reactionMouth(c: FaceControls, amount: Record<ReactionFaceId, number>, seconds: number): FaceControls {
   let out = c;
   for (const id of FACE_IDS) {
-    const k = REACTION_FACES[id].mouth(c), a = amount[id];
+    const k = REACTION_FACES[id].mouth(c, seconds), a = amount[id];
     out = { jawOpen: out.jawOpen + a * (k.jawOpen - out.jawOpen), lipRound: out.lipRound + a * (k.lipRound - out.lipRound), lipWidth: out.lipWidth + a * (k.lipWidth - out.lipWidth) };
   }
   return out;
@@ -69,6 +75,14 @@ export class VrmFace implements FaceHost {
   private readonly head = new THREE.Vector3();
   private readonly headSpeed = new THREE.Vector3();
   private readonly headGoal = new THREE.Vector3();
+  /** How much taller the body is stretched, how fast that is changing, the stretch it is heading for and how long it has been held there, and the face that set it off. */
+  private stretch = 0;
+  private stretchSpeed = 0;
+  private stretchGoal = 0;
+  private stretchHeld = 0;
+  private stretchFace: ReactionFaceId | null = null;
+  /** The middle of the resting body's base, which stays put as it stretches. */
+  private readonly feet = new THREE.Vector3();
   /** The emanata picture's width: PICTURE_HEADS resting cubes, so the head fills its middle third. */
   private emanataSize = 1;
   private readonly headBox = new THREE.Box3();
@@ -119,6 +133,7 @@ export class VrmFace implements FaceHost {
       bounds.getSize(this.extent);
       bounds.getCenter(this.focus);
       this.shadow.position.set(this.focus.x, bounds.min.y - 0.002, this.focus.z);
+      this.feet.set(this.focus.x, bounds.min.y, this.focus.z);
       this.shadow.scale.set(this.extent.x * 0.47, this.extent.z * 0.46, 1);
       // Place the shadow under the resting cube, then frame its full
       // range of speaking poses and delayed weight shifts.
@@ -157,14 +172,6 @@ export class VrmFace implements FaceHost {
     this.emanata.look = look;
   }
 
-  get excitedMark(): ExcitedMarkId {
-    return this.emanata.excitedMark;
-  }
-
-  set excitedMark(id: ExcitedMarkId) {
-    this.emanata.excitedMark = id;
-  }
-
   /** The mandible travels on its hinge arc, so remove the embedded vowel
    * morph's positional fallback. */
   private bindJaw(jaw?: THREE.Object3D): void {
@@ -187,7 +194,7 @@ export class VrmFace implements FaceHost {
   private applyMouth(): void {
     const em = this.vrm?.expressionManager;
     let angle = 0;
-    for (const [name, w] of Object.entries(controlsToVrmVisemes(reactionMouth(this.controls, this.reactionAmount)))) {
+    for (const [name, w] of Object.entries(controlsToVrmVisemes(reactionMouth(this.controls, this.reactionAmount, this.elapsed)))) {
       em?.setValue(name, w);
       angle += (this.jawAngles.get(name) ?? 0) * w;
     }
@@ -203,6 +210,10 @@ export class VrmFace implements FaceHost {
     const shapes = Object.fromEntries(REACTION_SHAPES.map(name => [name, 0])) as Record<ReactionShape, number>;
     let reacting = 0, gazeAmount = 0, gazeX = 0, gazeY = 0;
     this.headGoal.set(0, 0, 0);
+    if (face !== this.stretchFace) [this.stretchGoal, this.stretchHeld] = [face ? REACTION_FACES[face].stretch ?? 0 : 0, 0];
+    this.stretchFace = face;
+    this.stretchHeld += dtSeconds;
+    if (this.stretchHeld >= STRETCH_HOLD_SECONDS) this.stretchGoal = 0;
     for (const id of FACE_IDS) {
       const recipe = REACTION_FACES[id], [inSeconds, outSeconds] = recipe.seconds;
       const seconds = face === id ? inSeconds : -outSeconds;
@@ -242,6 +253,7 @@ export class VrmFace implements FaceHost {
     for (const name of REACTION_SHAPES) this.vrm.expressionManager?.setValue(name, Math.min(1, shapes[name]));
     this.followHead(dtSeconds);
     neck?.rotation.set(this.head.x, this.head.y, this.head.z);
+    this.followStretch(dtSeconds);
     this.vrm.update(dtSeconds);
     // The cube leans and squashes through morph shapes, not bones, so follow the
     // centre of its deformed shape, measured only when a new drawing is made.
@@ -261,6 +273,21 @@ export class VrmFace implements FaceHost {
       this.headSpeed.addScaledVector(pull, dt);
       this.head.addScaledVector(this.headSpeed, dt);
     }
+  }
+
+  /** Stretch the body up from its feet toward its goal on a spring, narrowing it so it keeps its volume (and widening it as it wobbles below rest). */
+  private followStretch(dtSeconds: number): void {
+    const w = 2 * Math.PI * STRETCH_SPRING_HZ;
+    for (let left = Math.min(dtSeconds, 0.1); left > 1e-6; left -= 1 / 240) {
+      const dt = Math.min(left, 1 / 240);
+      this.stretchSpeed += (w * w * (this.stretchGoal - this.stretch) - 2 * STRETCH_SPRING_DAMPING * w * this.stretchSpeed) * dt;
+      this.stretch += this.stretchSpeed * dt;
+    }
+    const tall = 1 + this.stretch, narrow = 1 / Math.sqrt(tall);
+    const scene = this.vrm!.scene;
+    scene.scale.set(narrow, tall, narrow);
+    // Scale about the feet, not the scene's origin, which is below the floor.
+    scene.position.set(this.feet.x * (1 - narrow), this.feet.y * (1 - tall), this.feet.z * (1 - narrow));
   }
 
   resize(w: number, h: number): void {

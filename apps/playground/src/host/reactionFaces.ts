@@ -18,8 +18,10 @@ export interface ReactionFace {
   /** Head lean toward the viewer and turn toward the viewer's right, in radians. */
   lean?: number;
   turn?: number;
-  /** The mouth, still moving with the voice. */
-  mouth(c: FaceControls): FaceControls;
+  /** How much taller the body stretches as the face comes in, as a share of its height; it narrows to keep its volume, then wobbles back like jelly. */
+  stretch?: number;
+  /** The mouth, still moving with the voice; `seconds` is the time on the face's clock, for a mouth that moves on its own. */
+  mouth(c: FaceControls, seconds: number): FaceControls;
 }
 
 export type ReactionFaceId = 'excited' | 'curious' | 'shock';
@@ -30,12 +32,16 @@ export type ReactionFaceId = 'excited' | 'curious' | 'shock';
  * longer.
  */
 export const REACTION_FACES: Record<ReactionFaceId, ReactionFace> = {
-  // Bright wide eyes with glints, both brows up, a big open grin, and the chin lifted.
+  // Bright wide eyes with glints, both brows up, an open grin that still
+  // talks, the chin lifted, and the body stretching up tall and
+  // wobbling back like jelly.
   excited: {
     shapes: { eyeWide: 1, sparkle: 1, browUp: 1 },
-    seconds: [0.22, 0.34],
+    seconds: [0.14, 0.34],
     lean: -0.1,
-    mouth: c => ({ jawOpen: Math.max(0.6, c.jawOpen), lipWidth: 1, lipRound: 0 }),
+    stretch: 0.1,
+    // The grin quivers with glee, about four times a second, even between words.
+    mouth: (c, seconds) => ({ jawOpen: 0.5 + 0.5 * c.jawOpen + 0.08 * Math.sin(seconds * 2 * Math.PI * 4), lipWidth: 0.75, lipRound: 0 }),
   },
   // Looks up at the question mark, turning the head a little toward it, with a small "ooh".
   curious: {

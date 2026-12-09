@@ -1,18 +1,19 @@
 // Emanata: the comic marks around a head that show a reaction, drawn from the
 // performance's timed cues. They are the marks traced from the user's reference
-// drawing (see inkArt.ts): a mark of excitement around the head's upper right
-// for `!`, a hand-drawn question mark at its upper left for `?`, and for `?!`
+// drawing (see inkArt.ts): a crown of surprise lines over the head for `!`,
+// a hand-drawn question mark at its upper left for `?`, and for `?!`
 // the question mark with a three-spike shock mark at the upper right,
 // as tapered brush strokes in Tofu's outline ink, a little finer than the outline.
 // Drawings are swapped "on twos" (a new drawing every 2 frames at 24 fps) and
 // held in between, with a slight jitter so each new drawing boils like ink.
 // Like the brows, a reaction eases in and out, but in held drawings: it pops in
-// over two drawings, holds for at least MIN_HOLD_SECONDS even when its cue is
-// short, and shrinks away over three.
+// over two drawings (the crown for `!` bursts out past its place over three,
+// and trembles while held), holds for at least MIN_HOLD_SECONDS even when its
+// cue is short, and shrinks away over three.
 
 import * as THREE from 'three';
 import { type Cue, type CueKind } from 'wahwah/performance';
-import { EXCITED_MARKS, HEAD, HEAD_HEIGHT, QUESTION_DOT, QUESTION_DOT_WIDTH, QUESTION_HOOK, SHOCK_MARK, brushLine, flashStrokes, inkDot, smooth, type ExcitedMarkId, type Pt, type Stroke } from './inkArt';
+import { HEAD, HEAD_HEIGHT, QUESTION_DOT, QUESTION_DOT_WIDTH, QUESTION_HOOK, SHOCK_MARK, brushLine, crownStrokes, inkDot, smooth, type Pt, type Stroke } from './inkArt';
 
 /** A new drawing every 2 frames at 24 fps. */
 export const ON_TWOS_SECONDS = 2 / 24;
@@ -21,6 +22,13 @@ export const MIN_HOLD_SECONDS = 0.7;
 /** How big each drawing of the pop-in and the pop-out is; 1 is the held size. */
 const POP_IN = [0.45, 0.8];
 const POP_OUT = [0.75, 0.45, 0.2];
+/**
+ * The lines for `!` burst out past their place and spring back, then
+ * tremble while held, each drawing a little further out than the last, like
+ * the shaking lines of a comic's excited take.
+ */
+const CROWN_POP_IN = [0.55, 1.3, 1.12];
+const CROWN_TREMBLE = [1, 1.05];
 
 /** A repeatable random sequence, so a drawing index always draws the same picture. */
 function jitter(seed: number): () => number {
@@ -93,7 +101,7 @@ function place(mark: Mark, scale: number, boil: number, r: Rand): Stroke[] {
  * The head fills the middle third; the marks sit around its top. `grow`
  * (0 to 1) shrinks each mark about its own middle, for the pop-in and pop-out.
  */
-export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'regular', head: HeadShape = REFERENCE_HEAD, excited: ExcitedMarkId = 'pair'): void {
+export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: CueKind, strength: number, drawing: number, grow = 1, look: EmanataLook = 'regular', head: HeadShape = REFERENCE_HEAD): void {
   g.clearRect(0, 0, size, size);
   const r = jitter(drawing + 1);
   // Head units to pixels: the head is a third of the picture wide, its middle at the picture's middle.
@@ -103,16 +111,14 @@ export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: Cue
   const scale = grow * (0.85 + 0.15 * strength);
   if (kind === 'interrobang') brushLine(g, smooth(toPicture(place(SHOCK, scale, 0.006, r)[0])), width);
   if (kind === 'exclaim') {
-    const mark = EXCITED_MARKS.find(m => m.id === excited) ?? EXCITED_MARKS[0];
     // Around the picture's middle, which is the middle of the whole silhouette.
-    const aroundMiddle = (pts: Stroke) => pts.map(([x, y]): Pt => [size / 2 + (x + r() * 0.006) * unit, size / 2 + (y + r() * 0.006) * unit]);
-    // A flash drawn out only a little reads as a speck, so it starts well
-    // drawn out and is gone before it would get that small.
-    if (scale >= FLASH_LEAST) {
-      const amount = Math.min(1, 0.45 + 0.6 * scale);
-      for (const flash of mark.flashes) {
-        for (const stroke of flashStrokes(flash, amount)) brushLine(g, smooth(aroundMiddle(stroke)), width);
-      }
+    // They spread out as they grow, so they burst from the head rather than appear in place.
+    const reach = 0.75 + 0.25 * scale;
+    const aroundMiddle = (pts: Stroke) => pts.map(([x, y]): Pt => [size / 2 + (x * reach + r() * 0.006) * unit, size / 2 + (y * reach + r() * 0.006) * unit]);
+    // Lines drawn out only a little read as specks, so they start well
+    // drawn out and are gone before they would get that small.
+    if (scale >= CROWN_LEAST) {
+      for (const stroke of crownStrokes(Math.min(1, 0.45 + 0.6 * scale))) brushLine(g, smooth(aroundMiddle(stroke)), width);
     }
   }
   if (kind !== 'exclaim') {
@@ -122,8 +128,8 @@ export function drawEmanata(g: CanvasRenderingContext2D, size: number, kind: Cue
   }
 }
 
-/** Below this pop size a flash isn't drawn; see drawEmanata. */
-const FLASH_LEAST = 0.3;
+/** Below this pop size the crown isn't drawn; see drawEmanata. */
+const CROWN_LEAST = 0.3;
 
 const cueKey = (cue: Cue) => `${cue.kind}|${cue.strength}|${cue.srcEnd}`;
 
@@ -146,8 +152,6 @@ export class Emanata {
   private drawing = 0;
   /** How the marks are drawn; a change shows from the next drawing. */
   look: EmanataLook = 'regular';
-  /** Which mark `!` draws; a change shows from the next drawing. */
-  excitedMark: ExcitedMarkId = 'pair';
 
   constructor(private readonly pixels = 1024, private readonly head: HeadShape = REFERENCE_HEAD) {
     this.sprite.renderOrder = 10;
@@ -186,13 +190,14 @@ export class Emanata {
       }
     }
     const now = this.shown!;
-    const grow = now.out >= 0 ? POP_OUT[now.out] : POP_IN[now.step] ?? 1;
+    const crown = now.cue.kind === 'exclaim';
+    const grow = now.out >= 0 ? POP_OUT[now.out] : (crown ? CROWN_POP_IN : POP_IN)[now.step] ?? (crown ? CROWN_TREMBLE[now.step % 2] : 1);
     const { center, size } = anchor();
     this.sprite.position.copy(center);
     this.sprite.scale.set(size, size, 1);
     this.drawing++;
     const picture = this.picture ??= this.makePicture();
-    drawEmanata(picture.canvas.getContext('2d')!, this.pixels, now.cue.kind, now.cue.strength, this.drawing, grow, this.look, this.head, this.excitedMark);
+    drawEmanata(picture.canvas.getContext('2d')!, this.pixels, now.cue.kind, now.cue.strength, this.drawing, grow, this.look, this.head);
     picture.texture.needsUpdate = true;
     this.sprite.visible = true;
   }
