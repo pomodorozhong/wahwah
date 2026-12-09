@@ -63,6 +63,9 @@ Open the preview URL ending in `/wahwah/`. Check Tofu playback, each sound engin
 - The live page computes the short-window spectrum itself (`magnitudeSpectrumDb`) rather than reading the AnalyserNode spectrum, so page, worklet, calibration and tests all see identical features.
 - Three.js sets a `data-engine` attribute on its canvas. Don't use `[data-engine]` selectors for page controls; the Mumble page uses `data-for-engine`.
 - Spreading large sample arrays into `Math.max(...)` overflows the call stack; loop instead.
+- The Tofu VRM scene's origin is below the floor, so scaling the scene about its origin lifts Tofu off its shadow. Scale reactions such as the `!` stretch about Tofu's feet (`STRETCH_*` in `vrm.ts`), and keep its base on the floor.
+- A head tilt that keeps the base planted, one top corner up and the other down, can't be made by rotating or shearing the whole scene. It is the `tilt` body shape in Tofu's model (`cube-motion.mjs`), driven by the head spring's `z`.
+- Don't create the emanata canvas in the `Emanata` constructor: the puppet view tests stub out `document`, so create it when it is first drawn.
 
 ## Rust voices
 
