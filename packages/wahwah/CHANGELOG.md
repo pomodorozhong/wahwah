@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `RenderedUtterance.cues`: timed reaction cues from the text's `!` and `?` (`exclaim`, `question` or `interrobang`, with a strength from the number of marks), each with a last-word start and a sentence start, plus `cuesAt(cues, seconds, span)` and `cueStartSeconds(cue, span)`. Cues follow the fitted timeline, so they move with a speed-up and drop with a cut. Mumble text and Talking Instruments give cues; phoneme scripts don't. Adding them is not breaking.
 - `deriveVoice(hash, mapping)` and `VOICE_MAPPING_V1`: repeatable character voices from a caller-provided hash of at least 16 bytes. Adding them is not breaking.
 - Multilingual Mumble input: Chinese, Japanese and Korean text gets an even syllable per character, accented Latin words stay whole, other scripts get a rough fallback, and fullwidth punctuation shapes pauses and pitch. English output is unchanged.
 - Vowel marks such as Arabic harakat no longer count as letters in Mumble's syllable estimate, so a vowelled word gets as many syllables as the same word without them.

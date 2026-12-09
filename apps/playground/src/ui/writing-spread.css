@@ -43,13 +43,15 @@
 .preview-head > .segmented, .puppet-menu summary, #resetView { border-radius: calc(var(--radius) - 2px - var(--inset)); }
 .preview-head .segmented span { padding: 0 8px; font-size: 12px; border-radius: 6px; }
 .face-status { bottom: 56px; }
-.puppet-menu { position: relative; }
+/* The menu opens from the left of the stage's header, not from its button, so it stays inside the stage. */
+.puppet-menu { position: static; }
 .puppet-menu summary { list-style: none; display: flex; align-items: center; height: 30px; box-sizing: border-box; padding: 0 9px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--panel); font: 700 12px system-ui, sans-serif; cursor: pointer; }
 .puppet-menu summary::-webkit-details-marker { display: none; }
 .puppet-menu summary::after { content: '▾'; margin-left: 5px; }
 .puppet-menu[open] summary::after { content: '▴'; }
-.puppet-options { position: absolute; bottom: calc(100% + 6px); left: 0; display: grid; gap: 4px; padding: 8px 10px; min-width: 160px; background: var(--panel); border: 1.5px solid var(--ink); border-radius: 10px; box-shadow: 0 4px 12px #231d1426; }
+.puppet-options { position: absolute; bottom: calc(100% + 6px); left: 0; display: grid; gap: 4px; padding: 8px 10px; min-width: 160px; max-width: 100%; box-sizing: border-box; background: var(--panel); border: 1.5px solid var(--ink); border-radius: 10px; box-shadow: 0 4px 12px #231d1426; }
 .puppet-options label { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; cursor: pointer; }
+.puppet-options select { flex: 1; min-width: 0; }
 #cameraTools { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
 #cameraTools[hidden] { display: none; }
 #resetView { height: 30px; white-space: nowrap; padding: 0 9px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--panel); font: 700 12px system-ui, sans-serif; }

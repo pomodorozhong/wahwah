@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Box3, Vector3 } from 'three';
 import { cubeStudies as designs } from '../scripts/tofu/cubes.mjs';
-import { actingChannels, jawWeights } from '../scripts/tofu/mesh.mjs';
+import { jawWeights, reactionChannels } from '../scripts/tofu/mesh.mjs';
 import { StudyMotion } from '../src/host/studyMotion';
 import { NEUTRAL } from 'wahwah/performance';
 
@@ -85,7 +85,7 @@ it.each(designs)('$name moves different body regions and articulates vowels sepa
 });
 
 it.each(designs)('$name can aim the eyes while holding the brows, and lift the brows while holding the eyes', design => {
-  const travel = Object.fromEntries(actingChannels.map(c => [c, 0]));
+  const travel = Object.fromEntries(['gazeLeft','gazeRight','gazeUp','gazeDown','browAccent'].map(c => [c, 0]));
   design.build({part(_name, geometry, {expression} = {}) {
     if (!expression) return;
     const positions = geometry.attributes.position;
@@ -124,4 +124,40 @@ it('lets a trailing body part finish its stroke after the mouth closes', () => {
   expect(motion.follow).toBeGreaterThan(motion.drive + .1);
   for (let i=0; i<100; i++) motion.update(NEUTRAL, 1/60);
   expect(motion.follow).toBeLessThan(.001);
+});
+
+it.each(designs)('$name reacts by reshaping its own eyes and brows, with no second face drawn over the first', design => {
+  // What each reaction shape may move, and what it must move.
+  const expected = {
+    shock: ['Frog brow', 'Printed eye'], browUp: ['Frog brow'], browUpRight: ['Frog brow'],
+    eyeWide: ['Printed eye'], sparkle: ['Eye glint'],
+  };
+  expect(Object.keys(expected).sort()).toEqual([...reactionChannels].sort());
+  for (const channel of reactionChannels) {
+    const moved = new Map();
+    design.build({part(name, geometry, {expression} = {}) {
+      if (!expression) return;
+      const positions = geometry.attributes.position;
+      let travel = 0;
+      for (let i=0; i<positions.count; i++) {
+        const p = new Vector3().fromBufferAttribute(positions,i);
+        travel = Math.max(travel, expression(p.clone(),channel,i).distanceTo(p));
+      }
+      moved.set(name, Math.max(moved.get(name) ?? 0, travel));
+    }});
+    expect([...moved].filter(([, travel]) => travel > 1e-9).map(([name]) => name).sort()).toEqual(expected[channel]);
+    for (const name of expected[channel]) expect(moved.get(name)).toBeGreaterThan(.02);
+  }
+});
+
+it.each(designs)('$name keeps its eye glints hidden until they grow in', design => {
+  design.build({part(name, geometry) {
+    if (name !== 'Eye glint') return;
+    // Every triangle is collapsed to a point, so nothing shows at rest.
+    const p = geometry.attributes.position, index = geometry.index;
+    for (let i=0; i<index.count; i+=3) {
+      const [a, b, c] = [0, 1, 2].map(k => new Vector3().fromBufferAttribute(p, index.getX(i+k)));
+      expect(a.distanceTo(b) + a.distanceTo(c)).toBeLessThan(1e-9);
+    }
+  }});
 });

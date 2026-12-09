@@ -82,6 +82,35 @@ export interface DurationFit {
   atWord?: boolean;
 }
 
+/** What a run of sentence-ending marks asks for: only `!`, only `?`, or both (`?!`, `!?`, `⁈`, `⁉`). */
+export type CueKind = 'exclaim' | 'question' | 'interrobang';
+
+/**
+ * A timed reaction cue from the text's `!` and `?`, on the same clock as the
+ * audio and face track. A host decides how to draw it, such as surprise lines
+ * or a question mark beside the head.
+ */
+export interface Cue {
+  kind: CueKind;
+  /** min(marks, 3) / 3, so `!!!` is full strength. */
+  strength: number;
+  /** When the last word before the mark starts. The start of a `'word'` span. */
+  wordStartSeconds: number;
+  /** When the first spoken word of the mark's sentence starts. The start of a `'sentence'` span. */
+  sentenceStartSeconds: number;
+  /** When the next spoken word starts, or the end of the line: the cue holds through the pause after the mark. */
+  endSeconds: number;
+  /** UTF-16 position where the sentence starts in the input text. */
+  srcStart: number;
+  /** UTF-16 position where the last word before the mark starts. */
+  wordSrcStart: number;
+  /** UTF-16 position where the marks end. */
+  srcEnd: number;
+}
+
+/** Which part of the line a cue covers: its last word and the pause after, or its whole sentence and the pause after. */
+export type CueSpan = 'word' | 'sentence';
+
 /** A complete Rust performance, rendered once at the playback sample rate. */
 export interface RenderedUtterance {
   engine: string;
@@ -91,6 +120,11 @@ export interface RenderedUtterance {
   track: FaceControlTrack | null;
   /** Set only when a maximum duration shortened the line. */
   fit?: DurationFit | null;
+  /**
+   * Timed cues from the text's `!` and `?`, in time order. Every render call sets
+   * it, even when the face track is off; it is empty for a phoneme script.
+   */
+  cues?: Cue[];
 }
 
 /** The segment that is sounding at `timeSeconds`, if any. */
@@ -99,4 +133,14 @@ export function segmentAt(timeline: Timeline, timeSeconds: number): PerformanceS
     if (timeSeconds >= s.startSeconds && timeSeconds < s.endSeconds) return s;
   }
   return null;
+}
+
+/** When a cue starts for the given span. */
+export function cueStartSeconds(cue: Cue, span: CueSpan = 'word'): number {
+  return span === 'sentence' ? cue.sentenceStartSeconds : cue.wordStartSeconds;
+}
+
+/** The cues active at `timeSeconds` for the given span, in time order. Empty outside every cue. */
+export function cuesAt(cues: readonly Cue[] | null | undefined, timeSeconds: number, span: CueSpan = 'word'): Cue[] {
+  return (cues ?? []).filter(c => timeSeconds >= cueStartSeconds(c, span) && timeSeconds < c.endSeconds);
 }

@@ -228,7 +228,7 @@ fn is_combining(c: char) -> bool {
         && !matches!(c as u32, 0x0964 | 0x0965 | 0x0970))
 }
 
-fn sentence_end(c: char) -> bool {
+pub(crate) fn sentence_end(c: char) -> bool {
     matches!(
         c,
         '.' | '!' | '?' | '。' | '！' | '？' | '．' | '｡' | '؟' | '‼' | '⁇' | '⁈' | '⁉'

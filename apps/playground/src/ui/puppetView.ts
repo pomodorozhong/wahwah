@@ -5,7 +5,7 @@ import './style.css';
 import './writing-spread.css';
 import './settings.css';
 import './script-editor.css';
-import { type FaceControls } from 'wahwah/performance';
+import { type Cue, type CueSpan, type FaceControls } from 'wahwah/performance';
 import { MotionTracker, type FaceMotion } from '../puppet/motion';
 import { ControlFollower } from '../host/follower';
 import { DebugPuppet } from '../host/debug';
@@ -159,8 +159,9 @@ export function renderShell(root: HTMLElement): void {
               <details class="puppet-menu">
                 <summary>Puppet</summary>
                 <div class="puppet-options">
-                  <label><input id="puppet" type="checkbox" checked /> Puppet output</label>
                   <label><input id="idle" type="checkbox" checked /> Idle motion</label>
+                  <label title="How Tofu reacts to the line's ! and ?: its face, and the comic marks when they are on">Reactions <select id="reactions"><option value="word">Last word</option><option value="sentence">Whole sentence</option><option value="off">Off</option></select></label>
+                  <label title="The comic marks around the head for ! and ?; with them off, Tofu reacts with its face alone"><input id="emanata" type="checkbox" /> Emanata</label>
                 </div>
               </details>
               <div id="cameraTools" hidden>
@@ -247,11 +248,11 @@ export class PuppetView {
   readonly follower = new ControlFollower();
   readonly debugPuppet: DebugPuppet;
   readonly motion = new MotionTracker();
-  readonly puppetEl: HTMLInputElement;
   private mode: PuppetViewMode = 'tofu';
   private host: FaceHost | null = null;
   private tofu: Promise<VrmFace> | null = null;
   private idle = true;
+  private marks = false;
   private readonly statusEl: HTMLElement;
 
   constructor() {
@@ -259,18 +260,34 @@ export class PuppetView {
     this.renderer = new FaceRenderer(container);
     byId('resetView').addEventListener('click', () => this.host?.navigation?.reset());
     this.debugPuppet = new DebugPuppet(container);
-    this.puppetEl = byId('puppet');
     this.statusEl = byId('faceStatus');
     byId('view').addEventListener('change', (e) => void this.setMode((e.target as HTMLInputElement).value as PuppetViewMode));
+    // The menu closes on a click or tap anywhere outside it, or on Escape.
+    const menu = document.querySelector<HTMLDetailsElement>('.puppet-menu')!;
+    document.addEventListener('pointerdown', (e) => {
+      if (menu.open && !menu.contains(e.target as Node)) menu.open = false;
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && menu.open) {
+        menu.open = false;
+        menu.querySelector('summary')?.focus();
+      }
+    });
     byId<HTMLInputElement>('idle').addEventListener('change', (e) => {
       this.idle = (e.target as HTMLInputElement).checked;
       if (this.host) this.host.idleMotion = this.idle;
     });
+    byId<HTMLInputElement>('emanata').addEventListener('change', (e) => {
+      this.marks = (e.target as HTMLInputElement).checked;
+      if (this.host && 'emanata' in this.host) this.host.emanata = this.marks;
+    });
     void this.setMode('tofu');
   }
 
-  get puppetEnabled(): boolean {
-    return this.puppetEl.checked;
+  /** Which span the reactions cover, or null when they are off. */
+  get cueSpan(): CueSpan | null {
+    const value = byId<HTMLSelectElement>('reactions').value;
+    return value === 'off' ? null : value as CueSpan;
   }
 
   get view(): PuppetViewMode {
@@ -295,6 +312,7 @@ export class PuppetView {
   private useHost(host: FaceHost): void {
     this.host = host;
     host.idleMotion = this.idle;
+    if ('emanata' in host) host.emanata = this.marks;
     const interactive = this.mode !== 'debug' && !!host.navigation;
     byId('cameraTools').hidden = !interactive;
     this.renderer.setHost(host, interactive);
@@ -318,15 +336,16 @@ export class PuppetView {
    * Advance one frame. Pass controls to follow them exactly, or null to let
    * the face keep easing (e.g. back to neutral after stop).
    */
-  update(dtSeconds: number, controls: FaceControls | null): FaceMotion {
+  update(dtSeconds: number, controls: FaceControls | null, cues: readonly Cue[] = []): FaceMotion {
     if (controls) this.follower.follow(controls);
     this.follower.tick(dtSeconds);
     const motion = this.motion.update(this.follower.controls, dtSeconds);
     if (this.mode === 'debug') {
       this.showStatus('');
-      this.debugPuppet.render(motion, this.puppetEnabled);
+      this.debugPuppet.render(motion);
     } else {
       this.host?.setControls(this.follower.controls);
+      this.host?.setCues?.(cues);
       this.renderer.render(dtSeconds);
       if (this.host) this.showStatus(this.host.status);
     }

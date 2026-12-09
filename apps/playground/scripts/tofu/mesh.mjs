@@ -4,8 +4,10 @@
 import * as T from 'three';
 
 export const poses = ['aa', 'ih', 'ou', 'ee', 'oh', 'blink'];
-export const bodyChannels = ['drive', 'follow'];
-export const actingChannels = ['gazeLeft', 'gazeRight', 'gazeUp', 'gazeDown', 'browAccent'];
+export const bodyChannels = ['drive', 'follow', 'tilt'];
+// The shapes the reaction faces mix reshape the face for a reaction; see cube-reactions.mjs.
+export const reactionChannels = ['shock', 'browUp', 'browUpRight', 'eyeWide', 'sparkle'];
+export const actingChannels = ['gazeLeft', 'gazeRight', 'gazeUp', 'gazeDown', 'browAccent', ...reactionChannels];
 // A standard VRM player can open the jaw using these vowel bindings. The
 // playground uses their weighted sum as a rotation about the actual hinge.
 export const jawWeights = { aa:1, ih:.50, ee:.16, ou:.39, oh:.76 };
@@ -83,7 +85,7 @@ export function buildMeshes(design, defaultSurface) {
         let active = false;
         for (let i = 0; i < position.count; i++) {
           const rest = new T.Vector3().fromBufferAttribute(position, i);
-          const v = field(rest.clone(), pose).sub(rest);
+          const v = field(rest.clone(), pose, i).sub(rest);
           if (!Number.isFinite(v.lengthSq())) throw Error(name+' has invalid '+pose+' geometry');
           if (v.lengthSq() > 1e-12) active = true;
           v.toArray(data, i*3);

@@ -2,7 +2,7 @@
 // puppet view from its face-control track. Each playground page supplies its
 // own panel and a compile() callback that returns a rendered Rust performance.
 
-import { segmentAt, sampleFaceTrack, type PerformanceSegment, type RenderedUtterance, type Timeline, type FaceControlTrack, type FaceControls } from 'wahwah/performance';
+import { cuesAt, cueStartSeconds, segmentAt, sampleFaceTrack, type Cue, type PerformanceSegment, type RenderedUtterance, type Timeline, type FaceControlTrack, type FaceControls } from 'wahwah/performance';
 import { rmsEnvelope, syncReport, type SyncReport } from '../analysis';
 import { Player } from '../playback';
 import { fitCurves, type FitPlotData } from './fitCurves';
@@ -30,6 +30,8 @@ export interface Prepared {
   sampleRate: number;
   envelope: number[];
   track: FaceControlTrack | null;
+  /** Timed cues from the line's ! and ?, for the emanata. */
+  cues: Cue[];
   report: SyncReport | null;
 }
 
@@ -41,7 +43,7 @@ export interface StageOptions {
   /** The current line's fit to a maximum duration, if any, drawn on the monitor. */
   fit?: () => FitPlotData | null;
   /** Build the utterance from the page's current inputs, with any engine. */
-  compile: (sampleRate: number, puppet: boolean) => RenderedUtterance;
+  compile: (sampleRate: number) => RenderedUtterance;
   /** Called every frame with the playback time and active segment. */
   onFrame?: (time: number | null, segment: PerformanceSegment | null) => void;
   /** Extra fields for the window.__wahwah debug hook. */
@@ -57,6 +59,9 @@ export class Stage {
   private readonly timeline: HTMLCanvasElement;
   private readonly stopButton: HTMLButtonElement;
   private last = performance.now();
+  private activeCues: Cue[] = [];
+  /** A cue the debug hook holds on screen, for comparing emanata looks. */
+  private heldCue: Cue | null = null;
 
   constructor(root: HTMLElement, readonly view: PuppetView, private readonly signal: AbortSignal, private readonly opts: StageOptions) {
     renderMode(root, {
@@ -68,7 +73,6 @@ export class Stage {
     });
     this.timeline = byId('timeline');
 
-    this.view.puppetEl.addEventListener('change', () => this.invalidate(), { signal });
     byId('play').addEventListener('click', () => void this.play(), { signal });
     this.stopButton = byId<HTMLButtonElement>('stop');
     this.stopButton.addEventListener('click', () => this.stop(), { signal });
@@ -111,15 +115,11 @@ export class Stage {
   prepare(): Prepared {
     if (this.prepared) return this.prepared;
     const sampleRate = this.player?.sampleRate ?? 48000;
-    const utterance = this.opts.compile(sampleRate, this.view.puppetEnabled);
+    const utterance = this.opts.compile(sampleRate);
     const performance = utterance.timeline;
     const audio = utterance.audio as Float32Array<ArrayBuffer>;
-    // Puppet disabled means the instruction generator does not run at all.
-    let track: FaceControlTrack | null = null;
-    if (this.view.puppetEnabled) {
-      track = utterance.track;
-      this.generatorRuns++;
-    }
+    const track: FaceControlTrack | null = utterance.track;
+    this.generatorRuns++;
     const p: Prepared = {
       engine: utterance.engine,
       performance,
@@ -127,6 +127,7 @@ export class Stage {
       sampleRate,
       envelope: rmsEnvelope(audio, sampleRate),
       track,
+      cues: utterance.cues ?? [],
       report: track ? syncReport(audio, sampleRate, track) : null,
     };
     this.prepared = p;
@@ -172,8 +173,6 @@ export class Stage {
         ['jaw↔loudness r', r.jawLoudnessCorrelation.toFixed(2)],
         ['jaw lead', `${(r.jawLeadSeconds * 1000).toFixed(0)} ms`],
       );
-    } else {
-      rows.push(['puppet', 'off — generator not run']);
     }
     byId('diag').innerHTML = rows.map(([k, v]) => `<div class="row"><span>${k}</span><b>${v}</b></div>`).join('');
   }
@@ -294,6 +293,24 @@ export class Stage {
       g.textAlign = 'left';
     }
 
+    // Cue bands along the bottom, over the span the emanata use.
+    const cueSpan = this.view.cueSpan;
+    if (cueSpan) {
+      g.setLineDash([]);
+      g.font = '10px system-ui, sans-serif';
+      g.textBaseline = 'bottom';
+      for (const cue of p.cues) {
+        const left = x(cueStartSeconds(cue, cueSpan));
+        const right = x(cue.endSeconds);
+        g.fillStyle = MONITOR_COLORS.cue;
+        g.fillRect(left, bottom - 12, Math.max(2, right - left), 12);
+        g.fillStyle = MONITOR_COLORS.foreground;
+        g.textAlign = 'left';
+        const label = { exclaim: '!', question: '?', interrobang: '?!' }[cue.kind];
+        if (right - left > 12) g.fillText(label, left + 3, bottom - 1);
+      }
+    }
+
     // Skip labels that cannot fit, especially when the plot is narrow.
     g.setLineDash([]);
     g.font = '10px ui-monospace, monospace';
@@ -320,11 +337,16 @@ export class Stage {
     const p = this.prepared;
     let segment: PerformanceSegment | null = null;
     let controls: FaceControls | null = null;
+    let cues: Cue[] = [];
+    const span = this.view.cueSpan;
     if (time !== null && p) {
       segment = segmentAt(p.performance, time);
       if (p.track) controls = sampleFaceTrack(p.track, time);
+      if (span) cues = cuesAt(p.cues, time, span);
     }
-    this.view.update(dt, controls);
+    if (this.heldCue) cues = [this.heldCue];
+    this.activeCues = cues;
+    this.view.update(dt, controls, cues);
     this.view.showReadout(time, segment?.phoneme ?? null, this.player?.level() ?? 0);
     this.drawTimeline(time);
     this.opts.onFrame?.(time, segment);
@@ -341,10 +363,11 @@ export class Stage {
           time: player?.position() ?? null,
           controls: { ...this.view.follower.controls },
           level: player?.level() ?? 0,
-          puppetEnabled: this.view.puppetEnabled,
           generatorRuns: this.generatorRuns,
           playCount: this.playCount,
           report: this.prepared?.report ?? null,
+          cues: this.prepared?.cues ?? [],
+          activeCues: this.activeCues.map(c => c.kind),
           engine: this.prepared?.engine ?? null,
           view: this.view.view,
           motion: this.view.motion.current,
@@ -353,6 +376,14 @@ export class Stage {
             : null,
           ...this.opts.debugState?.(),
         };
+      },
+      /** Hold one cue on screen, or release it with null, e.g. for screenshots of emanata looks. */
+      holdCue: (kind: Cue['kind'] | null, strength = 2 / 3) => {
+        this.heldCue = kind && { kind, strength, wordStartSeconds: 0, sentenceStartSeconds: 0, endSeconds: 0, srcStart: 0, wordSrcStart: 0, srcEnd: -1 };
+      },
+      /** Advance the puppet by `frames` fixed steps right now, without waiting for the display, e.g. for screenshots from a background tab. */
+      step: (frames = 1, dtSeconds = 1 / 60) => {
+        for (let i = 0; i < frames; i++) this.view.update(dtSeconds, null, this.heldCue ? [this.heldCue] : []);
       },
       /** Stop playback and hold a pose, e.g. for screenshots of the rig mapping. */
       holdPose: (c: FaceControls) => {

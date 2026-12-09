@@ -13,5 +13,11 @@ export function brushInkBody(p, channel) {
   if (channel === 'follow') {
     return p.clone().set(p.x + .053*height*z, p.y + .068*height*(x+z), p.z + .111*height);
   }
+  // A quizzical tilt: the right shoulder (as seen from the front) rises and
+  // the left drops, more the higher up, so the top slants while the base
+  // stays planted.
+  if (channel === 'tilt') {
+    return p.clone().set(p.x, p.y + .13*height*x, p.z);
+  }
   return p.clone();
 }

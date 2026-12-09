@@ -29,12 +29,15 @@ The tarball includes the compiled WASM, the licence and the third-party notices,
 | `STYLES`, `MOODS`, `INSTRUMENTS`, `DEFAULT_VOICE`, `DEFAULT_TROMBONE` | The voice settings and presets. |
 | `FaceControls` | `jawOpen`, `lipWidth` and `lipRound`, each in [0, 1]. Neutral is all zeros. |
 | `FaceControlTrack`, `FaceControlSample` | Timed controls at a fixed rate. |
-| `RenderedUtterance` | `engine`, `warnings`, `audio`, a `Timeline`, an optional face track, and `fit` when a maximum duration shortened the line. |
+| `RenderedUtterance` | `engine`, `warnings`, `audio`, a `Timeline`, an optional face track, `fit` when a maximum duration shortened the line, and `cues` from the text's `!` and `?`. |
+| `Cue`, `CueKind`, `CueSpan` | A timed reaction cue: `exclaim`, `question` or `interrobang`, with its strength, start, end and text range. See [Reaction cues](#reaction-cues). |
 | `DurationFit` | What a maximum duration did: `naturalSeconds`, `speed` and `truncated`. |
 | `Timeline`, `PerformanceSegment` | The sounds on a timeline, with source text ranges. |
 | `deriveVoice(hash, mapping)` | A repeatable character voice from a caller-provided hash. See [Character voices from a hash](#character-voices-from-a-hash). |
 | `sampleFaceTrack(track, seconds)` | Controls at a time on the playback clock. Neutral outside the track. |
 | `segmentAt(timeline, seconds)` | The sound or pause at a time. |
+| `cuesAt(cues, seconds, span?)` | The cues active at a time, for a `'word'` (default) or `'sentence'` span. Empty outside every cue. |
+| `cueStartSeconds(cue, span?)` | When a cue starts for a span. |
 | `normalizeControls`, `lerpControls`, `NEUTRAL`, `CONTROL_RANGES` | Range rules and interpolation. |
 
 ## Playing a performance
@@ -50,6 +53,26 @@ const controlsNow = (startedAt: number, now: number) => sampleFaceTrack(utteranc
 ```
 
 The playground is the worked example. [`apps/playground/src/ui/stage.ts`](../apps/playground/src/ui/stage.ts) runs the playback clock and samples the track. [`apps/playground/src/host/vrm.ts`](../apps/playground/src/host/vrm.ts) and [`apps/playground/src/host/mappings.ts`](../apps/playground/src/host/mappings.ts) drive the Tofu VRM from the controls. A test keeps the host files off the voice engine, live input and UI, so the example uses only what an outside project also has.
+
+## Reaction cues
+
+Every render call returns `cues`: a timed list of reactions read from the text's `!` and `?`, so a host can draw comic emanata, such as surprise lines or a question mark, or trigger any other reaction in time with the voice. wahwah decides when a cue happens; the host decides what it looks like. Cues sit next to the face track instead of inside it, because they are events with a start and an end, not values sampled at a fixed rate.
+
+```ts
+import { cuesAt } from 'wahwah/performance';
+
+const t = now - startedAt;
+for (const cue of cuesAt(utterance.cues, t, 'word')) drawEmanata(cue.kind, cue.strength);
+```
+
+- **Kinds.** A run of marks with only `!` gives `exclaim`, only `?` gives `question`, and any mix, such as `?!`, `!?`, `⁈` or `⁉`, gives `interrobang`. Fullwidth `！` `？`, `‼`, `⁇` and Arabic `؟` count too. Periods and other punctuation give no cue.
+- **Strength** is min(marks, 3) / 3, so `!` is ⅓, `!!` is ⅔ and `!!!` or more is 1. `‼` counts as two marks.
+- **Two spans.** Each cue has two starts. `wordStartSeconds` is when the last word before the mark starts, so in "Wait, really?!" the cue covers "really". `sentenceStartSeconds` is when the first spoken word of its sentence starts, so it covers "Wait, really". A sentence starts after the previous `.`, `!`, `?` (or their fullwidth forms) or a line break. Commas and ellipses don't end a sentence. Both spans share `endSeconds`, when the next spoken word starts, or the end of the line, so a cue holds through the pause after the mark. Pick a span with `cuesAt(cues, t, 'word' | 'sentence')` or `cueStartSeconds(cue, span)`. Cues do not overlap, and they come in time order.
+- **Text ranges.** `srcStart` (start of the sentence), `wordSrcStart` (start of the last word) and `srcEnd` (end of the marks) are UTF-16 positions in the input text, the same as `MumbleWord`'s.
+- **Timing.** Cues are computed from the timeline after fitting, so they line up with the audio and the face track the same way the timeline does. When a maximum duration speeds a line up, the cues move with it. When it cuts the line, a cue whose last word was cut is dropped, and a cue whose pause was cut ends at the cut.
+- **Where they come from.** Mumble text (`renderMumble`) and Talking Instruments (`renderInstrument`) both give cues. A phoneme script (`renderPhonemes`) gives none, because `!` there marks stress. Cues are returned even when the face track is off. The field is optional in the type so that a hand-built `RenderedUtterance` still type-checks; `cuesAt` treats a missing list as empty.
+
+The playground's Tofu puppet is the worked example: [`apps/playground/src/host/emanata.ts`](../apps/playground/src/host/emanata.ts) draws hand-drawn marks ([`inkArt.ts`](../apps/playground/src/host/inkArt.ts)), a crown of surprise lines over the head for `exclaim` (five short lines spread over its top, each pointing at the silhouette's middle), a question mark at its upper left for `question`, and for `interrobang` the question mark with a three-spike shock mark at the upper right, each boiling slightly from drawing to drawing. Each mark is one tapered brush stroke in Tofu's outline ink, a little finer than Tofu's outline. Tofu also changes its face with the reaction on screen, through expressions in its model ([`cube-reactions.mjs`](../apps/playground/scripts/tofu/cube-reactions.mjs)) that reshape its own painted eyes and brows: `shock`, and smaller shapes (brows up, wider eyes, eye glints) that the playground mixes with a glance and a move of the head into an excited face for `exclaim` (with a talking grin and a jelly-like stretch of the whole body), a curious face for `question` (one brow up and the whole body tilted, its base planted) and a shocked one for `interrobang` ([`reactionFaces.ts`](../apps/playground/src/host/reactionFaces.ts)), easing them in and out with the marks. It swaps drawings on twos (a new drawing every 2 frames at 24 fps, held in between) instead of tweening them. Like Tofu's brows, a reaction eases in and out, but in held drawings: it pops in over two drawings (the `exclaim` lines burst out past their place and tremble while held), holds for at least 0.7 s even when its cue is shorter, and shrinks away over three. Because the cube leans and squashes through morph shapes rather than bones, the marks follow the centre of its current shape at each new drawing. A cue on one short word can be only half a second long, so a host should expect to add its own minimum hold and ease like this; the cue times say when the reaction belongs, not how long a drawing must stay up.
 
 ## Character voices from a hash
 

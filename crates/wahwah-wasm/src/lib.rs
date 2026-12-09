@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use wahwah_core::character;
+use wahwah_core::cues::{Cue, segment_words, text_cues, timed_words};
 use wahwah_core::fit::{FitOptions, pause_separated_words, valid_cap};
 use wahwah_core::{
     ScoreOptions, TromboneOptions, Voice, compile_score,
@@ -107,6 +108,12 @@ pub fn render_instrument(
         }
         None => render_instrument_score(&score, sample_rate, puppet.then_some(&track_options)),
     };
+    performance.cues = text_cues(
+        source,
+        &segment_words(&performance.timeline.segments),
+        performance.timeline.duration_seconds,
+    );
+    cue_offsets(source, &mut performance.cues);
     for note in &mut score.notes {
         note.src_start = js_offset(source, note.src_start);
         note.src_end = js_offset(source, note.src_end);
@@ -217,6 +224,14 @@ struct RenderOptions {
 
 fn js_offset(source: &str, byte: usize) -> usize {
     source[..byte].encode_utf16().count()
+}
+
+fn cue_offsets(source: &str, cues: &mut [Cue]) {
+    for cue in cues {
+        cue.src_start = js_offset(source, cue.src_start);
+        cue.word_src_start = js_offset(source, cue.word_src_start);
+        cue.src_end = js_offset(source, cue.src_end);
+    }
 }
 
 fn script_offsets(source: &str, script: &mut MumbleScript) {
@@ -350,6 +365,19 @@ pub fn render(
         ),
         _ => None,
     };
+    // Cues come from the text, so a phoneme script has none. Segment ranges are
+    // still byte ranges in `phonemes` here, as the script's `out` ranges are.
+    if let Some(script) = &script {
+        let words = timed_words(
+            script
+                .words
+                .iter()
+                .map(|w| ((w.src_start, w.src_end), (w.out_start, w.out_end))),
+            &performance.timeline.segments,
+        );
+        performance.cues = text_cues(source, &words, performance.timeline.duration_seconds);
+        cue_offsets(source, &mut performance.cues);
+    }
     for segment in &mut performance.timeline.segments {
         segment.src_start = js_offset(phonemes, segment.src_start);
         segment.src_end = js_offset(phonemes, segment.src_end);

@@ -5,6 +5,7 @@
 mod bank;
 mod brass;
 pub mod character;
+pub mod cues;
 pub mod fit;
 mod formant;
 pub mod instruments;

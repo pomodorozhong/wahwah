@@ -1,5 +1,6 @@
 // Pond Button's single-mark eyes, with a softer peach cheek wash.
 import * as T from 'three';
+import { addSparkles, reactionBrow, reactionEye } from './cube-reactions.mjs';
 const paper=.915, ink=.925;
 // A fan is enough to print a mark on the flat panel. Keeping the boundary
 // as an artist-defined loop gives seeds, brush tips and pooled ink their shape.
@@ -53,30 +54,37 @@ export function addEyes({part},_profile,body) {
       const u=T.MathUtils.clamp((p.x-x)/w,-1,1);
       return y+.24*h*(1-u*u)+spec.tilt*side*(p.x-x);
     };
+    const gaze=(p,ch)=>{
+      const dx=Math.max(.046,w*.40),dy=Math.max(.034,h*.28);
+      if(ch==='gazeLeft')p.x-=dx;
+      if(ch==='gazeRight')p.x+=dx;
+      if(ch==='gazeUp')p.y+=dy;
+      if(ch==='gazeDown')p.y-=dy;
+      return p;
+    };
     draw('Printed eye',stamp(x,y,ink,(c,s)=>{
       const u=side*c*(1+.08*s),v=s-.07*c*c;
       return [side*w*u,h*v+spec.tilt*w*u];
     },samples),pigment,{
       expression(p,ch) {
-        const dx=Math.max(.046,w*.40),dy=Math.max(.034,h*.28);
-        if(ch==='gazeLeft')p.x-=dx;
-        if(ch==='gazeRight')p.x+=dx;
-        if(ch==='gazeUp')p.y+=dy;
-        if(ch==='gazeDown')p.y-=dy;
-        return p;
+        // Reaction faces reshape the eye itself; see cube-reactions.mjs.
+        return reactionEye(gaze(p,ch),ch,x,y);
       },
       deform(p,pose) {
         if(pose==='blink')p.y=crease(p)+(p.y-crease(p))*.13;
         return p;
       },
     });
+    addSparkles(draw,{x,y,w,h,side,z:ink+.004,gaze});
     draw('Cheek wash',stamp(side*.520,-.033,paper,(c,s)=>[
       .150*c*(1+.065*s),.125*s,
     ],samples),'#efd4cb');
     const points=[[.338,y+h+.001],[.444,y+h+.051],[.528,y+h+.010]]
       .map(([xx,yy])=>[side*xx,yy]);
+    const browMiddle=[0,1].map(k=>.25*points[0][k]+.5*points[1][k]+.25*points[2][k]);
     draw('Frog brow',stroke(...points,.022,.887),pigment,{
       expression(p,ch) {
+        reactionBrow(p,ch,browMiddle[0]);
         if(ch==='browAccent'){
           p.y+=(side<0?.114:.079)-side*(p.x-x)*.16;
           p.z+=.040;
