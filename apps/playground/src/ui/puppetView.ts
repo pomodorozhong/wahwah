@@ -160,7 +160,8 @@ export function renderShell(root: HTMLElement): void {
                 <summary>Puppet</summary>
                 <div class="puppet-options">
                   <label><input id="idle" type="checkbox" checked /> Idle motion</label>
-                  <label title="Comic marks from the line's ! and ?">Emanata <select id="emanata"><option value="word">Last word</option><option value="sentence">Whole sentence</option><option value="off">Off</option></select></label>
+                  <label title="How Tofu reacts to the line's ! and ?: its face, and the comic marks when they are on">Reactions <select id="reactions"><option value="word">Last word</option><option value="sentence">Whole sentence</option><option value="off">Off</option></select></label>
+                  <label title="The comic marks around the head for ! and ?; with them off, Tofu reacts with its face alone"><input id="emanata" type="checkbox" /> Emanata</label>
                 </div>
               </details>
               <div id="cameraTools" hidden>
@@ -251,6 +252,7 @@ export class PuppetView {
   private host: FaceHost | null = null;
   private tofu: Promise<VrmFace> | null = null;
   private idle = true;
+  private marks = false;
   private readonly statusEl: HTMLElement;
 
   constructor() {
@@ -275,12 +277,16 @@ export class PuppetView {
       this.idle = (e.target as HTMLInputElement).checked;
       if (this.host) this.host.idleMotion = this.idle;
     });
+    byId<HTMLInputElement>('emanata').addEventListener('change', (e) => {
+      this.marks = (e.target as HTMLInputElement).checked;
+      if (this.host && 'emanata' in this.host) this.host.emanata = this.marks;
+    });
     void this.setMode('tofu');
   }
 
-  /** Which span the emanata cover, or null when they are off. */
+  /** Which span the reactions cover, or null when they are off. */
   get cueSpan(): CueSpan | null {
-    const value = byId<HTMLSelectElement>('emanata').value;
+    const value = byId<HTMLSelectElement>('reactions').value;
     return value === 'off' ? null : value as CueSpan;
   }
 
@@ -306,6 +312,7 @@ export class PuppetView {
   private useHost(host: FaceHost): void {
     this.host = host;
     host.idleMotion = this.idle;
+    if ('emanata' in host) host.emanata = this.marks;
     const interactive = this.mode !== 'debug' && !!host.navigation;
     byId('cameraTools').hidden = !interactive;
     this.renderer.setHost(host, interactive);

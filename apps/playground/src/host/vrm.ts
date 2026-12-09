@@ -67,7 +67,7 @@ export class VrmFace implements FaceHost {
   private readonly extent = new THREE.Vector3();
   private poseClock = 0;
   /** The cube is taller than the gumdrop the marks were drawn around, with square shoulders the marks must clear. */
-  private readonly emanata = new Emanata(1024, { height: 1.25, spread: 1.45 });
+  private readonly marks = new Emanata(1024, { height: 1.25, spread: 1.45 });
   /** How far each reaction face has morphed in, linear and eased. */
   private readonly reactionProgress: Record<ReactionFaceId, number> = { excited: 0, curious: 0, shock: 0 };
   private readonly reactionAmount: Record<ReactionFaceId, number> = { excited: 0, curious: 0, shock: 0 };
@@ -100,7 +100,7 @@ export class VrmFace implements FaceHost {
     this.softbox.position.set(-2, 3, 5);
     this.scene.add(this.softbox);
     this.scene.add(this.camera); // so lookAt can target it
-    this.scene.add(this.emanata.sprite);
+    this.scene.add(this.marks.sprite);
   }
 
   async load(url: string, label: string): Promise<void> {
@@ -161,7 +161,16 @@ export class VrmFace implements FaceHost {
   }
 
   setCues(cues: readonly Cue[]): void {
-    this.emanata.setCues(cues);
+    this.marks.setCues(cues);
+  }
+
+  get emanata(): boolean {
+    return this.marks.visible;
+  }
+
+  set emanata(on: boolean) {
+    this.marks.visible = on;
+    if (!on) this.marks.sprite.visible = false;
   }
 
   /** The mandible travels on its hinge arc, so remove the embedded vowel
@@ -198,9 +207,9 @@ export class VrmFace implements FaceHost {
     this.elapsed += dtSeconds;
     // The reaction face follows the emanata on screen, morphing in and out
     // with an ease rather than switching; it holds the blink and brow lift.
-    const face = reactionFaceFor(this.emanata.reaction);
+    const face = reactionFaceFor(this.marks.reaction);
     const shapes = Object.fromEntries(REACTION_SHAPES.map(name => [name, 0])) as Record<ReactionShape, number>;
-    let reacting = 0, gazeAmount = 0, gazeX = 0, gazeY = 0;
+    let reacting = 0;
     this.headGoal.set(0, 0, 0);
     if (face !== this.stretchFace) [this.stretchGoal, this.stretchHeld] = [face ? REACTION_FACES[face].stretch ?? 0 : 0, 0];
     this.stretchFace = face;
@@ -213,9 +222,9 @@ export class VrmFace implements FaceHost {
       const a = this.reactionAmount[id] = smootherstep(this.reactionProgress[id]);
       reacting = Math.max(reacting, a);
       for (const name of REACTION_SHAPES) shapes[name] += a * (recipe.shapes[name] ?? 0);
-      if (recipe.gaze) [gazeAmount, gazeX, gazeY] = [gazeAmount + a, gazeX + a * recipe.gaze[0], gazeY + a * recipe.gaze[1]];
       this.headGoal.x += a * (recipe.lean ?? 0);
       this.headGoal.y += a * (recipe.turn ?? 0);
+      this.headGoal.z += a * (recipe.tilt ?? 0);
     }
     const blink = this.idleMotion ? this.blinker.update(dtSeconds) * (1 - reacting) : 0;
     const breath = this.idleMotion ? .05 * (1 - Math.cos(this.elapsed * 2)) : 0;
@@ -230,8 +239,7 @@ export class VrmFace implements FaceHost {
         expressions?.setValue('drive', this.body.drive);
         expressions?.setValue('follow', this.body.follow);
         // Ease gaze back to the authored crease during a blink.
-        // A reaction's glance takes over the eyes as it comes in.
-        const x = (this.body.gazeX * (1 - gazeAmount) + gazeX) * (1-blink), y = (this.body.gazeY * (1 - gazeAmount) + gazeY) * (1-blink);
+        const x = this.body.gazeX * (1-blink), y = this.body.gazeY * (1-blink);
         expressions?.setValue('gazeLeft', Math.max(0, -x));
         expressions?.setValue('gazeRight', Math.max(0, x));
         expressions?.setValue('gazeDown', Math.max(0, -y));
@@ -244,13 +252,15 @@ export class VrmFace implements FaceHost {
     this.vrm.expressionManager?.setValue('blink', blink);
     for (const name of REACTION_SHAPES) this.vrm.expressionManager?.setValue(name, Math.min(1, shapes[name]));
     this.followHead(dtSeconds);
-    neck?.rotation.set(this.head.x, this.head.y, this.head.z);
+    neck?.rotation.set(this.head.x, this.head.y, 0);
+    // The tilt follows the head's spring, but bends the body through its model shape.
+    this.vrm.expressionManager?.setValue('tilt', Math.max(0, this.head.z));
     this.followStretch(dtSeconds);
     this.vrm.update(dtSeconds);
     // The cube leans and squashes through morph shapes, not bones, so follow the
     // centre of its deformed shape, measured only when a new drawing is made.
     const vrm = this.vrm;
-    this.emanata.update(dtSeconds, () => ({
+    this.marks.update(dtSeconds, () => ({
       center: this.headBox.setFromObject(vrm.scene, true).getCenter(this.headCenter),
       size: this.emanataSize,
     }));
@@ -267,7 +277,10 @@ export class VrmFace implements FaceHost {
     }
   }
 
-  /** Stretch the body up from its feet toward its goal on a spring, narrowing it so it keeps its volume (and widening it as it wobbles below rest). */
+  /**
+   * Stretch the body up from its feet toward its goal on a spring, narrowing
+   * it so it keeps its volume (and widening it as it wobbles below rest).
+   */
   private followStretch(dtSeconds: number): void {
     const w = 2 * Math.PI * STRETCH_SPRING_HZ;
     for (let left = Math.min(dtSeconds, 0.1); left > 1e-6; left -= 1 / 240) {

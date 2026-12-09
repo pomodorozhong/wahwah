@@ -2,8 +2,9 @@
 // style. Shock (`shock`, for `?!`) shrinks the filled eyes to small round
 // pupils and arches the brush brows up. The playground mixes the other shapes
 // into its excited face for `!` and curious face for `?`
-// (src/host/reactionFaces.ts): the brows lifted into view (`browUp`), the eyes
-// opened wider (`eyeWide`), and a glint on each eye (`sparkle`). Every change is a morph of the same marks,
+// (src/host/reactionFaces.ts): the brows lifted into view (`browUp`, or just
+// the right one with `browUpRight`), the eyes opened wider (`eyeWide`), and a
+// glint on each eye (`sparkle`). Every change is a morph of the same marks,
 // never a second face drawn over the first, so a reaction eases in and out
 // and only one face shows at any moment. Left and right are as seen from the
 // front.
@@ -30,7 +31,7 @@ export function reactionEye(p, channel, x, y) {
  */
 export function reactionBrow(p, channel, middle) {
   const u = (p.x - middle)/.095;
-  if (channel === 'shock' || channel === 'browUp') {
+  if (channel === 'shock' || channel === 'browUp' || (channel === 'browUpRight' && middle > 0)) {
     // Raised well above the eyes and arched higher in the middle.
     p.y += .085 + .025*(1 - u*u);
     p.z += .040;

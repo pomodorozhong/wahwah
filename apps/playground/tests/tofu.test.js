@@ -129,7 +129,7 @@ it('lets a trailing body part finish its stroke after the mouth closes', () => {
 it.each(designs)('$name reacts by reshaping its own eyes and brows, with no second face drawn over the first', design => {
   // What each reaction shape may move, and what it must move.
   const expected = {
-    shock: ['Frog brow', 'Printed eye'], browUp: ['Frog brow'],
+    shock: ['Frog brow', 'Printed eye'], browUp: ['Frog brow'], browUpRight: ['Frog brow'],
     eyeWide: ['Printed eye'], sparkle: ['Eye glint'],
   };
   expect(Object.keys(expected).sort()).toEqual([...reactionChannels].sort());

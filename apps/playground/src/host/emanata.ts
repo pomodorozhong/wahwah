@@ -143,6 +143,8 @@ export class Emanata {
   private shown: { cue: Cue; age: number; step: number; out: number } | null = null;
   private clock = 0;
   private drawing = 0;
+  /** Whether the marks show. Hidden, a reaction still runs, so a host's face can still follow it. */
+  visible = true;
 
   constructor(private readonly pixels = 1024, private readonly head: HeadShape = REFERENCE_HEAD) {
     this.sprite.renderOrder = 10;
@@ -190,7 +192,7 @@ export class Emanata {
     const picture = this.picture ??= this.makePicture();
     drawEmanata(picture.canvas.getContext('2d')!, this.pixels, now.cue.kind, now.cue.strength, this.drawing, grow, this.head);
     picture.texture.needsUpdate = true;
-    this.sprite.visible = true;
+    this.sprite.visible = this.visible;
   }
 
   private makePicture(): { canvas: HTMLCanvasElement; texture: THREE.CanvasTexture } {

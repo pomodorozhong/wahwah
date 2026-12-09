@@ -6,18 +6,18 @@
 import type { CueKind, FaceControls } from 'wahwah/performance';
 
 /** The shapes in Tofu's model that a reaction face can mix. */
-export type ReactionShape = 'shock' | 'browUp' | 'eyeWide' | 'sparkle';
-export const REACTION_SHAPES: readonly ReactionShape[] = ['shock', 'browUp', 'eyeWide', 'sparkle'];
+export type ReactionShape = 'shock' | 'browUp' | 'browUpRight' | 'eyeWide' | 'sparkle';
+export const REACTION_SHAPES: readonly ReactionShape[] = ['shock', 'browUp', 'browUpRight', 'eyeWide', 'sparkle'];
 
 export interface ReactionFace {
   shapes: Partial<Record<ReactionShape, number>>;
   /** How long the face takes to morph in, and to morph back out. */
   seconds: [number, number];
-  /** Where the eyes look: -1 to 1 across (right is +) and up. */
-  gaze?: [number, number];
   /** Head lean toward the viewer and turn toward the viewer's right, in radians. */
   lean?: number;
   turn?: number;
+  /** How far the body tilts, 0 to 1: its right top corner (as seen from the front) rises and its left drops, while its base stays planted. */
+  tilt?: number;
   /** How much taller the body stretches as the face comes in, as a share of its height; it narrows to keep its volume, then wobbles back like jelly. */
   stretch?: number;
   /** The mouth, still moving with the voice; `seconds` is the time on the face's clock, for a mouth that moves on its own. */
@@ -28,7 +28,7 @@ export type ReactionFaceId = 'excited' | 'curious' | 'shock';
 
 /**
  * The in and out times are close, so `!` and `?` feel like the same
- * character; the curious face, which moves the whole head, takes a touch
+ * character; the curious face, which tilts the whole body, takes a touch
  * longer.
  */
 export const REACTION_FACES: Record<ReactionFaceId, ReactionFace> = {
@@ -43,14 +43,13 @@ export const REACTION_FACES: Record<ReactionFaceId, ReactionFace> = {
     // The grin quivers with glee, about four times a second, even between words.
     mouth: (c, seconds) => ({ jawOpen: 0.5 + 0.5 * c.jawOpen + 0.08 * Math.sin(seconds * 2 * Math.PI * 4), lipWidth: 0.75, lipRound: 0 }),
   },
-  // Looks up at the question mark, turning the head a little toward it, with a small "ooh".
+  // One brow up, the body tilted so one top corner rises and the other drops,
+  // and a small closed mouth.
   curious: {
-    shapes: { browUp: 0.7 },
+    shapes: { browUpRight: 1 },
     seconds: [0.28, 0.38],
-    gaze: [-1, 1],
-    lean: -0.12,
-    turn: -0.3,
-    mouth: c => ({ jawOpen: Math.max(0.04, c.jawOpen * 0.4), lipRound: 0.45, lipWidth: 0 }),
+    tilt: 1,
+    mouth: c => ({ ...c, jawOpen: c.jawOpen * 0.55, lipWidth: c.lipWidth * 0.5 }),
   },
   // Small pupils, brows arched high, and a small round O.
   shock: {
