@@ -34,6 +34,8 @@ function makeElement() {
 
 describe('puppet view loading', () => {
   let elements: Map<string, ReturnType<typeof makeElement>>;
+  let menu: { open: boolean; contains: (node: unknown) => boolean; querySelector: () => null };
+  let doc: EventTarget;
 
   beforeEach(() => {
     pending.finishTofu = () => {};
@@ -43,12 +45,15 @@ describe('puppet view loading', () => {
       });
     });
     elements = new Map();
-    vi.stubGlobal('document', {
+    menu = { open: false, contains: () => false, querySelector: () => null };
+    doc = Object.assign(new EventTarget(), {
       getElementById: (id: string) => {
         if (!elements.has(id)) elements.set(id, makeElement());
         return elements.get(id);
       },
+      querySelector: () => menu,
     });
+    vi.stubGlobal('document', doc);
   });
 
   afterEach(() => {
@@ -100,5 +105,21 @@ describe('puppet view loading', () => {
     expect(tofuHost.idleMotion).toBe(false);
     expect(view.debugPuppet.visible).toBe(false);
     expect(view.renderer.canvas.hidden).toBe(false);
+  });
+
+  it('closes the Puppet menu on a click outside it or on Escape', async () => {
+    new PuppetView();
+    await vi.dynamicImportSettled();
+    pending.finishTofu();
+    await vi.waitFor(() => expect(elements.get('cameraTools')!.hidden).toBe(false));
+    menu.open = true;
+    doc.dispatchEvent(new Event('pointerdown'));
+    expect(menu.open).toBe(false);
+    menu.open = true;
+    menu.contains = () => true;
+    doc.dispatchEvent(new Event('pointerdown'));
+    expect(menu.open).toBe(true);
+    doc.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+    expect(menu.open).toBe(false);
   });
 });

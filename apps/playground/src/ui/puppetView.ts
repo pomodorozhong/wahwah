@@ -265,6 +265,17 @@ export class PuppetView {
     byId<HTMLSelectElement>('emanataLook').addEventListener('change', () => {
       if (this.host && 'emanataLook' in this.host) this.host.emanataLook = this.emanataLook;
     });
+    // The menu closes on a click or tap anywhere outside it, or on Escape.
+    const menu = document.querySelector<HTMLDetailsElement>('.puppet-menu')!;
+    document.addEventListener('pointerdown', (e) => {
+      if (menu.open && !menu.contains(e.target as Node)) menu.open = false;
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && menu.open) {
+        menu.open = false;
+        menu.querySelector('summary')?.focus();
+      }
+    });
     byId<HTMLInputElement>('idle').addEventListener('change', (e) => {
       this.idle = (e.target as HTMLInputElement).checked;
       if (this.host) this.host.idleMotion = this.idle;
