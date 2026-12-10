@@ -24,6 +24,8 @@ export interface ReactionFace {
   mouth(c: FaceControls, seconds: number): FaceControls;
 }
 
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
 export type ReactionFaceId = 'excited' | 'curious' | 'shock';
 
 /**
@@ -32,24 +34,31 @@ export type ReactionFaceId = 'excited' | 'curious' | 'shock';
  * longer.
  */
 export const REACTION_FACES: Record<ReactionFaceId, ReactionFace> = {
-  // Bright wide eyes with glints, both brows up, an open grin that still
-  // talks, the chin lifted, and the body stretching up tall and
+  // Bright wide eyes with glints, both brows up, a wider grin that talks
+  // bigger than usual, the chin lifted, and the body stretching up tall and
   // wobbling back like jelly.
   excited: {
     shapes: { eyeWide: 1, sparkle: 1, browUp: 1 },
     seconds: [0.14, 0.34],
     lean: -0.1,
     stretch: 0.1,
-    // The grin quivers with glee, about four times a second, even between words.
-    mouth: (c, seconds) => ({ jawOpen: 0.5 + 0.5 * c.jawOpen + 0.08 * Math.sin(seconds * 2 * Math.PI * 4), lipWidth: 0.75, lipRound: 0 }),
+    // The voice's jaw opens further and its lips spread toward a grin, so the
+    // mouth moves at least as much as it does without a reaction (a wide
+    // mouth opens the jaw less). The grin quivers with glee, about four times
+    // a second, but only while the voice sounds, so it holds still in silence.
+    mouth: (c, seconds) => ({
+      jawOpen: clamp01(0.08 + 1.4 * c.jawOpen + 0.08 * Math.sin(seconds * 2 * Math.PI * 4) * Math.min(1, 4 * c.jawOpen) * (1 - c.jawOpen)),
+      lipWidth: c.lipWidth + 0.2 * (1 - c.lipWidth),
+      lipRound: c.lipRound * 0.4,
+    }),
   },
   // One brow up, the body tilted so one top corner rises and the other drops,
-  // and a small closed mouth.
+  // and narrower lips that still open fully with the voice.
   curious: {
     shapes: { browUpRight: 1 },
     seconds: [0.28, 0.38],
     tilt: 1,
-    mouth: c => ({ ...c, jawOpen: c.jawOpen * 0.55, lipWidth: c.lipWidth * 0.5 }),
+    mouth: c => ({ ...c, lipWidth: c.lipWidth * 0.5 }),
   },
   // Small pupils, brows arched high, and a small round O.
   shock: {
