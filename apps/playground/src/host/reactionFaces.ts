@@ -3,7 +3,7 @@
 // (scripts/tofu/cube-reactions.mjs) with a glance, a move of the head and a
 // mouth, all eased in and out with the emanata.
 
-import type { CueKind, FaceControls } from 'wahwah/performance';
+import { normalizeControls, type CueKind, type FaceControls } from 'wahwah/performance';
 
 /** The shapes in Tofu's model that a reaction face can mix. */
 export type ReactionShape = 'shock' | 'browUp' | 'browUpRight' | 'eyeWide' | 'sparkle';
@@ -20,11 +20,14 @@ export interface ReactionFace {
   tilt?: number;
   /** How much taller the body stretches as the face comes in, as a share of its height; it narrows to keep its volume, then wobbles back like jelly. */
   stretch?: number;
-  /** The mouth, still moving with the voice; `seconds` is the time on the face's clock, for a mouth that moves on its own. */
+  /**
+   * The mouth, still moving with the voice; `seconds` is the time since the
+   * face began to come in, for a mouth that moves on its own. The host's jaw
+   * hinge follows the returned jawOpen but the voice's own lips, so a face
+   * can reshape the lips without shrinking the jaw's movement.
+   */
   mouth(c: FaceControls, seconds: number): FaceControls;
 }
-
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 export type ReactionFaceId = 'excited' | 'curious' | 'shock';
 
@@ -34,20 +37,18 @@ export type ReactionFaceId = 'excited' | 'curious' | 'shock';
  * longer.
  */
 export const REACTION_FACES: Record<ReactionFaceId, ReactionFace> = {
-  // Bright wide eyes with glints, both brows up, a wider grin that talks
-  // bigger than usual, the chin lifted, and the body stretching up tall and
-  // wobbling back like jelly.
+  // Bright wide eyes with glints, both brows up, a wider grin, the chin
+  // lifted, and the body stretching up tall and wobbling back like jelly.
   excited: {
     shapes: { eyeWide: 1, sparkle: 1, browUp: 1 },
     seconds: [0.14, 0.34],
     lean: -0.1,
     stretch: 0.1,
-    // The voice's jaw opens further and its lips spread toward a grin, so the
-    // mouth moves at least as much as it does without a reaction (a wide
-    // mouth opens the jaw less). The grin quivers with glee, about four times
-    // a second, but only while the voice sounds, so it holds still in silence.
-    mouth: (c, seconds) => ({
-      jawOpen: clamp01(0.08 + 1.4 * c.jawOpen + 0.08 * Math.sin(seconds * 2 * Math.PI * 4) * Math.min(1, 4 * c.jawOpen) * (1 - c.jawOpen)),
+    // The lips spread toward a grin while the jaw follows the voice, closing
+    // when it closes. The grin quivers with glee, about four times a second,
+    // but only while the voice sounds, so it holds still in silence.
+    mouth: (c, seconds) => normalizeControls({
+      jawOpen: c.jawOpen + 0.08 * Math.sin(seconds * 2 * Math.PI * 4) * Math.min(1, 4 * c.jawOpen) * (1 - c.jawOpen),
       lipWidth: c.lipWidth + 0.2 * (1 - c.lipWidth),
       lipRound: c.lipRound * 0.4,
     }),
@@ -60,11 +61,12 @@ export const REACTION_FACES: Record<ReactionFaceId, ReactionFace> = {
     tilt: 1,
     mouth: c => ({ ...c, lipWidth: c.lipWidth * 0.5 }),
   },
-  // Small pupils, brows arched high, and a small round O.
+  // Small pupils, brows arched high, and a round O that still opens and
+  // closes with the voice.
   shock: {
     shapes: { shock: 1 },
     seconds: [0.22, 0.34],
-    mouth: c => ({ jawOpen: Math.max(0.06, c.jawOpen * 0.4), lipRound: 0.55, lipWidth: c.lipWidth * 0.2 }),
+    mouth: c => normalizeControls({ jawOpen: c.jawOpen, lipRound: 0.55, lipWidth: c.lipWidth * 0.2 }),
   },
 };
 

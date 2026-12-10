@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMExpressionMorphTargetBind, VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { NEUTRAL, type Cue, type FaceControls } from 'wahwah/performance';
 import type { FaceHost } from './host';
-import { Blinker, controlsToVrmVisemes } from './mappings';
+import { Blinker, controlsToVrmVisemes, jawHinge } from './mappings';
 import { FaceNavigation } from './faceNavigation';
 import { StudyMotion } from './studyMotion';
 import { Emanata, PICTURE_HEADS } from './emanata';
@@ -32,12 +32,13 @@ const EMANATA_HEADROOM = 0.3;
 
 /**
  * The mouth during a reaction, still moving with the voice: each face's own
- * mouth, blended in by `amount`, the face's eased weight.
+ * mouth, blended in by `amount`, the face's eased weight, and run on
+ * `seconds`, the time since the face began to come in.
  */
-function reactionMouth(c: FaceControls, amount: Record<ReactionFaceId, number>, seconds: number): FaceControls {
+function reactionMouth(c: FaceControls, amount: Record<ReactionFaceId, number>, seconds: Record<ReactionFaceId, number>): FaceControls {
   let out = c;
   for (const id of FACE_IDS) {
-    const k = REACTION_FACES[id].mouth(c, seconds), a = amount[id];
+    const k = REACTION_FACES[id].mouth(c, seconds[id]), a = amount[id];
     out = { jawOpen: out.jawOpen + a * (k.jawOpen - out.jawOpen), lipRound: out.lipRound + a * (k.lipRound - out.lipRound), lipWidth: out.lipWidth + a * (k.lipWidth - out.lipWidth) };
   }
   return out;
@@ -71,6 +72,7 @@ export class VrmFace implements FaceHost {
   /** How far each reaction face has morphed in, linear and eased. */
   private readonly reactionProgress: Record<ReactionFaceId, number> = { excited: 0, curious: 0, shock: 0 };
   private readonly reactionAmount: Record<ReactionFaceId, number> = { excited: 0, curious: 0, shock: 0 };
+  private readonly reactionClock: Record<ReactionFaceId, number> = { excited: 0, curious: 0, shock: 0 };
   /** The head's lean, turn and roll, and how fast each is changing, following the reaction face. */
   private readonly head = new THREE.Vector3();
   private readonly headSpeed = new THREE.Vector3();
@@ -194,12 +196,9 @@ export class VrmFace implements FaceHost {
 
   private applyMouth(): void {
     const em = this.vrm?.expressionManager;
-    let angle = 0;
-    for (const [name, w] of Object.entries(controlsToVrmVisemes(reactionMouth(this.controls, this.reactionAmount, this.elapsed)))) {
-      em?.setValue(name, w);
-      angle += (this.jawAngles.get(name) ?? 0) * w;
-    }
-    if (this.jaw) this.jaw.rotation.x = angle;
+    const mouth = reactionMouth(this.controls, this.reactionAmount, this.reactionClock);
+    for (const [name, w] of Object.entries(controlsToVrmVisemes(mouth))) em?.setValue(name, w);
+    if (this.jaw) this.jaw.rotation.x = jawHinge(this.controls, mouth.jawOpen, Object.fromEntries(this.jawAngles));
   }
 
   update(dtSeconds: number): void {
@@ -218,6 +217,8 @@ export class VrmFace implements FaceHost {
     for (const id of FACE_IDS) {
       const recipe = REACTION_FACES[id], [inSeconds, outSeconds] = recipe.seconds;
       const seconds = face === id ? inSeconds : -outSeconds;
+      if (face === id && this.reactionProgress[id] === 0) this.reactionClock[id] = 0;
+      this.reactionClock[id] += dtSeconds;
       this.reactionProgress[id] = Math.min(1, Math.max(0, this.reactionProgress[id] + dtSeconds / seconds));
       const a = this.reactionAmount[id] = smootherstep(this.reactionProgress[id]);
       reacting = Math.max(reacting, a);
