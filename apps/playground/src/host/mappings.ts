@@ -29,6 +29,18 @@ export function controlsToVrmVisemes(c: FaceControls): VrmVisemes {
   };
 }
 
+/**
+ * How far a jaw hinge opens: the sum of each vowel's hinge angle in `angles`,
+ * weighted by the vowel shapes of the voice's own lips opened to `jawOpen`.
+ * A face that reshapes the lips (a reaction's grin or O) changes the mouth's
+ * shapes but not the hinge, which would otherwise open less on wide or round
+ * lips than on relaxed ones.
+ */
+export function jawHinge(voice: FaceControls, jawOpen: number, angles: Partial<Record<keyof VrmVisemes, number>>): number {
+  return Object.entries(controlsToVrmVisemes({ ...voice, jawOpen }))
+    .reduce((sum, [name, w]) => sum + (angles[name as keyof VrmVisemes] ?? 0) * w, 0);
+}
+
 /** Blink curve shared by hosts: 0 = open, 1 = closed. */
 export class Blinker {
   private next = 2;
