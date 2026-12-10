@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LIVE, LiveMouthEstimator, rmsDb, spectralCentroid } from '../src/live/estimator';
+import { fft } from '../src/live/features';
 import { DEFAULT_VOICE } from 'wahwah';
 import { renderFormant } from './helpers/voice';
 import { rmsEnvelope, pearson } from '../src/analysis';
@@ -11,20 +12,17 @@ const DT = 1 / 60;
 const tone = (hz: number, amp: number, offset = 0) =>
   Float32Array.from({ length: N }, (_, i) => amp * Math.sin((2 * Math.PI * hz * (i + offset)) / SR));
 
-/** dB magnitude spectrum like AnalyserNode.getFloatFrequencyData (N/2 bins). */
+/**
+ * dB magnitude spectrum like AnalyserNode.getFloatFrequencyData (N/2 bins),
+ * with a Hann window. Uses the FFT: a direct DFT here took seconds per test.
+ */
 function spectrumDb(frame: Float32Array): Float32Array {
-  const bins = frame.length / 2;
-  const out = new Float32Array(bins);
-  for (let k = 0; k < bins; k++) {
-    let re = 0;
-    let im = 0;
-    for (let i = 0; i < frame.length; i++) {
-      const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / frame.length);
-      re += frame[i] * w * Math.cos((2 * Math.PI * k * i) / frame.length);
-      im -= frame[i] * w * Math.sin((2 * Math.PI * k * i) / frame.length);
-    }
-    out[k] = 20 * Math.log10(Math.max(1e-7, Math.hypot(re, im) / frame.length));
-  }
+  const n = frame.length;
+  const re = Float64Array.from(frame, (x, i) => x * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n)));
+  const im = new Float64Array(n);
+  fft(re, im);
+  const out = new Float32Array(n / 2);
+  for (let k = 0; k < n / 2; k++) out[k] = 20 * Math.log10(Math.max(1e-7, Math.hypot(re[k], im[k]) / n));
   return out;
 }
 
