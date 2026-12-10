@@ -170,13 +170,21 @@ fn is_trailing_jamo(c: char) -> bool {
     matches!(c as u32, 0x11A8..=0x11FF)
 }
 
+/// A precomposed syllable block with no trailing consonant, such as `하`.
+fn is_open_hangul_block(c: char) -> bool {
+    matches!(c as u32, 0xAC00..=0xD7A3) && (c as u32 - 0xAC00).is_multiple_of(28)
+}
+
 /// The length in bytes of the Hangul syllable at the start of `text`. One or more
 /// leading consonants, then one or more vowels, then any trailing consonants spell
-/// one syllable, the same as the precomposed block. Anything else, such as a
-/// precomposed block or a stray jamo, is one character.
+/// one syllable, the same as the precomposed block. So does a block with no
+/// trailing consonant followed by trailing consonants, as `하` and `ᆫ` compose to
+/// `한`. Anything else, such as another precomposed block or a stray jamo, is one
+/// character.
 fn hangul_syllable_len(text: &str) -> usize {
     let first = text.chars().next().map_or(0, char::len_utf8);
     let mut chars = text.char_indices().peekable();
+    let open_block = chars.next_if(|(_, c)| is_open_hangul_block(*c)).is_some();
     let mut take = |is: fn(char) -> bool| {
         let mut taken = 0;
         while chars.next_if(|(_, c)| is(*c)).is_some() {
@@ -184,7 +192,7 @@ fn hangul_syllable_len(text: &str) -> usize {
         }
         taken
     };
-    if take(is_leading_jamo) == 0 || take(is_vowel_jamo) == 0 {
+    if !open_block && (take(is_leading_jamo) == 0 || take(is_vowel_jamo) == 0) {
         return first;
     }
     take(is_trailing_jamo);

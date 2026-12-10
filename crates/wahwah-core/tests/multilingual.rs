@@ -130,6 +130,19 @@ fn decomposed_hangul_jamo_spell_one_syllable() {
 }
 
 #[test]
+fn an_open_hangul_block_takes_a_following_trailing_jamo() {
+    // 하 then ᆫ composes to 한: one syllable, like the precomposed block.
+    assert_eq!(words("하\u{11AB}"), ["하\u{11AB}"]);
+    assert_eq!(count_syllables("하\u{11AB}"), 1);
+    assert_eq!(count_syllables("하\u{11AB}글"), 2);
+    assert_eq!(script("하\u{11AB}").words.len(), 1);
+    // Open blocks stay a syllable each.
+    assert_eq!(words("하하"), ["하", "하"]);
+    // A block that already has a trailing consonant does not take another.
+    assert_eq!(words("한\u{11AF}"), ["한", "\u{11AF}"]);
+}
+
+#[test]
 fn other_scripts_fall_back_to_about_three_letters_a_syllable() {
     assert_eq!(count_syllables("Привет"), 2);
     assert_eq!(count_syllables("мир"), 1);

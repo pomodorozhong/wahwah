@@ -8,6 +8,7 @@
 - Vowel marks such as Arabic harakat no longer count as letters in Mumble's syllable estimate, so a vowelled word gets as many syllables as the same word without them.
 - Korean typed as decomposed conjoining jamo (`U+1100–11FF`) is spoken as one syllable per syllable block, the same as the precomposed text, instead of one per jamo. A combining mark with no letter before it is skipped; an Arabic haraka there used to be spoken as a word.
 - An optional `maxDurationSeconds` argument on `renderMumble`, `renderPhonemes` and `renderInstrument`, and `RenderedUtterance.fit`: a longer line is sped up, then cut with a fade, with audio, timeline and face track fitted together. An optional `fit` argument shapes the fitting: `speedUp` (profile and top speed), `cutFade` (length, curve, bend and end volume), `volume` (a shape and a level along the line, applied whenever a cap is set, even to a line that already fits), and `cutAt` (`'word'` ends the line at the last whole word instead of inside one; in Talking Instruments the last note's release still plays, up to the cap). The audio never runs past `floor(cap × sampleRate)` samples, and after a cut `script.words` lists only the words that still play.
+- A precomposed Hangul block with no final consonant followed by a conjoining trailing consonant, such as `하` then `ᆫ` (which compose to `한`), is spoken as one syllable instead of two.
 
 ## 0.1.0
 
