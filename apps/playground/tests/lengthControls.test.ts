@@ -94,4 +94,17 @@ describe('Length card', () => {
     expect(calls).toEqual([1, undefined]);
     expect(length.fit?.tail?.seconds).toBeGreaterThan(length.fit!.seconds);
   });
+
+  it('reports a word cut as where the line ends, not where the word ends', () => {
+    // An instrument line: the last whole word ends before 0.9 s, its release runs to 0.95 s.
+    const renderAt = (limit: number | undefined) => {
+      const p = line(3, limit);
+      if (p.fit) Object.assign(p.fit, { cutSeconds: 0.95, atWord: true });
+      return p;
+    };
+    const length = new LengthControls(controller.signal, () => length.render(SAMPLE_RATE, renderAt));
+    length.render(SAMPLE_RATE, renderAt);
+    expect(elements.get('monitorNote')!.textContent).toContain('cut after a word, ends at 0.95 s');
+    expect(elements.get('fitOut')!.textContent).toContain('then cut after the last whole word, ending at 0.95 s.');
+  });
 });

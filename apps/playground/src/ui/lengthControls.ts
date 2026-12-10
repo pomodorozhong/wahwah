@@ -158,15 +158,17 @@ export class LengthControls {
       };
       this.lastFit.tail = { envelope, track, seconds: curves.outputTime(full.audio.length / sampleRate) };
     }
-    // A short form for the monitor, beside the curves it describes.
+    // A short form for the monitor, beside the curves it describes. A word cut
+    // reports where the line ends: in Talking Instruments the last note's release
+    // plays on past the end of the word.
     byId('monitorNote').textContent = cap === undefined ? '' : !f
       ? `Fits in ${seconds.toFixed(2)} s · no speed-up`
-      : `${f.naturalSeconds.toFixed(2)} s line · ×${f.speed.toFixed(2)} avg, peak ×${f.peakSpeed.toFixed(2)} · ${!f.truncated ? 'not cut' : f.atWord ? `cut after a word at ${f.cutSeconds?.toFixed(2)} s` : `cut at ${cap.toFixed(1)} s`}`;
+      : `${f.naturalSeconds.toFixed(2)} s line · ×${f.speed.toFixed(2)} avg, peak ×${f.peakSpeed.toFixed(2)} · ${!f.truncated ? 'not cut' : f.atWord ? `cut after a word, ends at ${f.cutSeconds?.toFixed(2)} s` : `cut at ${cap.toFixed(1)} s`}`;
     byId('fitOut').textContent = cap === undefined ? '' : !f
       ? `Fits: ${seconds.toFixed(2)} s, under the cap. The fade only applies to a cut line, so lower the cap below ${cutBelow(seconds).toFixed(1)} s to hear it.`
       : !f.truncated
       ? `Natural length ${f.naturalSeconds.toFixed(2)} s, sped up ×${f.speed.toFixed(2)} on average (peak ×${f.peakSpeed.toFixed(2)}) to fit. Not cut, so the fade does not apply. Lower the cap below ${cutBelow(f.naturalSeconds).toFixed(1)} s to cut it.`
-      : `Natural length ${f.naturalSeconds.toFixed(2)} s, sped up ×${f.speed.toFixed(2)} on average (peak ×${f.peakSpeed.toFixed(2)})${f.atWord ? `, then cut after the last whole word at ${f.cutSeconds?.toFixed(2)} s` : ', then cut at the cap'}.${p.warnings.length ? ' ' + p.warnings.join(' ') : ''}`;
+      : `Natural length ${f.naturalSeconds.toFixed(2)} s, sped up ×${f.speed.toFixed(2)} on average (peak ×${f.peakSpeed.toFixed(2)})${f.atWord ? `, then cut after the last whole word, ending at ${f.cutSeconds?.toFixed(2)} s` : ', then cut at the cap'}.${p.warnings.length ? ' ' + p.warnings.join(' ') : ''}`;
     return p;
   }
 }
