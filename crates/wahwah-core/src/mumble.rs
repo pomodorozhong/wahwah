@@ -151,23 +151,25 @@ fn script_of(c: char) -> Option<Script> {
         | 0x3005
         | 0x3007 => Script::Han,
         0x3041..=0x3096 | 0x30A1..=0x30FA | 0x31F0..=0x31FF | 0xFF66..=0xFF9D => Script::Kana,
-        0x1100..=0x11FF | 0x3131..=0x318E | 0xAC00..=0xD7AF => Script::Hangul,
+        0x1100..=0x11FF | 0x3131..=0x318E | 0xA960..=0xA97F | 0xAC00..=0xD7FF => Script::Hangul,
         _ if c.is_alphanumeric() => Script::Other,
         _ => return None,
     })
 }
 
-/// Conjoining jamo: a leading consonant, a vowel, or a trailing consonant.
+/// Conjoining jamo: a leading consonant, a vowel, or a trailing consonant. Hangul
+/// Jamo holds all three; the archaic ones continue in Jamo Extended-A (leading
+/// consonants) and Jamo Extended-B (vowels, then trailing consonants).
 fn is_leading_jamo(c: char) -> bool {
-    matches!(c as u32, 0x1100..=0x115F)
+    matches!(c as u32, 0x1100..=0x115F | 0xA960..=0xA97C)
 }
 
 fn is_vowel_jamo(c: char) -> bool {
-    matches!(c as u32, 0x1160..=0x11A7)
+    matches!(c as u32, 0x1160..=0x11A7 | 0xD7B0..=0xD7C6)
 }
 
 fn is_trailing_jamo(c: char) -> bool {
-    matches!(c as u32, 0x11A8..=0x11FF)
+    matches!(c as u32, 0x11A8..=0x11FF | 0xD7CB..=0xD7FB)
 }
 
 /// The length in bytes of the Hangul syllable at the start of `text`. One or more

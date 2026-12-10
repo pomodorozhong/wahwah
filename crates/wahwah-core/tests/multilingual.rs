@@ -127,6 +127,17 @@ fn decomposed_hangul_jamo_spell_one_syllable() {
     assert_eq!(words("\u{1112}\u{1100}"), ["\u{1112}", "\u{1100}"]);
     // Compatibility jamo are unchanged: one syllable each.
     assert_eq!(words("ㅎㅏ"), ["ㅎ", "ㅏ"]);
+    // Archaic jamo from Jamo Extended-A (a leading consonant) and Jamo Extended-B
+    // (a vowel and a trailing consonant) spell syllables the same way.
+    let archaic = "\u{A960}\u{1161}\u{11AB}\u{1100}\u{D7B0}\u{D7CB}";
+    assert_eq!(
+        words(archaic),
+        ["\u{A960}\u{1161}\u{11AB}", "\u{1100}\u{D7B0}\u{D7CB}"]
+    );
+    assert_eq!(count_syllables(archaic), 2);
+    assert_eq!(count_syllables("\u{A960}\u{D7B0}"), 1);
+    // A stray extended jamo is still Hangul: a syllable of its own.
+    assert_eq!(words("\u{D7B0}\u{D7CB}"), ["\u{D7B0}", "\u{D7CB}"]);
 }
 
 #[test]
